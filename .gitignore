@@ -1,0 +1,13 @@
+# Server data and database exports
+Database/
+GMod/data/
+*.db
+*.sqlite
+*.sqlite3
+
+# Local credentials and private keys
+.env
+.env.*
+*.pem
+*.pfx
+*.key
