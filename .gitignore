@@ -1,0 +1,24 @@
+# Garry's Mod runtime output (the addon writes here; never commit it)
+scp_foundation/data/
+scp_foundation/logs/
+
+# Local copies of the reference framework must never enter this project
+atlas-stuff/
+/reference/
+/recon/
+
+# Editor / OS noise
+.DS_Store
+Thumbs.db
+*.swp
+*~
+.idea/
+.vscode/
+
+# Python (recon tooling)
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Local test scratch
+tests/tmp/

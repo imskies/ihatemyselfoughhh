@@ -1,0 +1,13 @@
+{
+  "title": "SCP Foundation Framework",
+  "type": "servercontent",
+  "tags": [ "roleplay", "fun" ],
+  "ignore": [
+    "*.md",
+    "docs/*",
+    "tests/*",
+    "tools/*",
+    ".gitignore",
+    "data/*"
+  ]
+}
