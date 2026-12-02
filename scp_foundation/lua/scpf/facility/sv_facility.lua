@@ -27,18 +27,6 @@ Facility.State = {
 	reason = "",
 }
 
---- Resolves an actor (Player, "console", or nil) to a loggable identity without
---- leaking anything beyond what an audit record needs.
---- @param actor Player|string|nil
---- @return string name, string id
-local function actorLabel(actor)
-	if IsValid(actor) and actor:IsPlayer() then
-		return SCPF.Util.PlayerName(actor), SCPF.Util.SteamID64(actor) or ""
-	end
-	if type(actor) == "string" then return actor, "" end
-	return "console", ""
-end
-
 --- Writes an audit record through whichever audit API is present. Kept
 --- defensive so the facility still works when the audit module is disabled.
 --- @param action string
@@ -73,7 +61,7 @@ function Facility.SetAlert(id, actor, reason)
 	end
 
 	reason = SCPF.Util.SanitizeString(reason or "", 160)
-	local name, steamid = actorLabel(actor)
+	local steamid, name = SCPF.Util.ActorIdentity(actor)
 	local state = Facility.State
 
 	if state.alert == canonical and state.reason == reason then
@@ -104,7 +92,7 @@ function Facility.SetAlert(id, actor, reason)
 	end
 
 	log.Info("alert %s -> %s by %s (%s)", previous, canonical, name, reason ~= "" and reason or "no reason")
-	audit("facility.alert", steamid ~= "" and steamid or name,
+	audit("facility.alert", steamid,
 		("alert %s -> %s: %s"):format(previous, canonical, reason))
 
 	hook.Run("SCPF.Facility.AlertChanged", canonical, previous, actor, reason)

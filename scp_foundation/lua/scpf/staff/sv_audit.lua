@@ -25,21 +25,6 @@ Audit.RingMax = 200
 
 local log = SCPF.Log.Child("audit")
 
---- Normalises the actor argument to a SteamID64, "console", or "system".
---- @param actor any
---- @return string, string
-local function actorIdentity(actor)
-	if actor == nil then return "system", "system" end
-	if type(actor) == "string" then return actor, actor end
-
-	if IsValid and IsValid(actor) and actor.IsPlayer and actor:IsPlayer() then
-		local steam = SCPF.Util.SteamID64(actor)
-		return steam or "unknown", SCPF.Util.PlayerName(actor)
-	end
-
-	return "system", "system"
-end
-
 --- Records one action.
 --- @param actor Player|string|nil
 --- @param action string  dotted verb, e.g. "role.change"
@@ -55,7 +40,7 @@ function Audit.Write(actor, action, target, detail)
 		actor, action, target, detail = row.actor, row.action, row.target, row.detail
 	end
 	action = tostring(action or "unknown")
-	local steam, display = actorIdentity(actor)
+	local steam, display = SCPF.Util.ActorIdentity(actor)
 
 	local targetId, targetName = "", ""
 	if type(target) == "string" then

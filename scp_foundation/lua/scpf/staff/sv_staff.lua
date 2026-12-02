@@ -177,7 +177,7 @@ register("scpf_grant", {
 			say("Could not resolve that player's SteamID64.")
 			return false
 		end
-		local actorId = IsValid(actor) and (actor:SteamID64() or "console") or "console"
+		local actorId = SCPF.Util.ActorIdentity(actor)
 		local expires = minutes > 0 and (os.time() + math.floor(minutes * 60)) or 0
 		local ok, err = SCPF.Permissions.Grant(steam, permission, expires, actorId)
 		if not ok then

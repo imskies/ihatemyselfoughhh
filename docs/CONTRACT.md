@@ -127,6 +127,12 @@ SCPF.Containment.GetState(id) -> "contained"|"breached"
 SCPF.Containment.HasLineOfSight(observer, target) -> bool
 ```
 
+Actor arguments are `Player|string|nil` and are formatted only by
+`SCPF.Util.ActorIdentity(actor) -> id, name`: a player yields SteamID64 (or
+`"unknown"`) and nickname, a non-empty string is both id and name, and an
+empty string, nil or any other value is `"console"`. Audit records, the
+`granted_by` column, facility state and the staff net payloads all use it.
+
 ## SCP behaviour base (server)
 
 `scp.base` owns tracking, the per-SCP timer, speeds, contact kills, observation

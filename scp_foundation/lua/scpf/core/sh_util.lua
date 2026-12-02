@@ -274,6 +274,26 @@ function Util.PlayerName(ply)
 	return Util.Truncate(Util.SanitizeString(ok and nick or "unknown", 64), 64)
 end
 
+--- One identity shape for every audit, facility and containment record.
+--- Player -> SteamID64 (or "unknown" for a bot/listen-host edge case) and nickname;
+--- non-empty string -> the label is both id and name ("automatic", scripted action);
+--- empty string, nil or anything else -> "console", so no record is ever written
+--- with a blank actor column.
+--- @param actor Player|string|nil
+--- @return string id, string name
+function Util.ActorIdentity(actor)
+	if type(actor) == "string" then
+		if actor == "" then return "console", "console" end
+		return actor, actor
+	end
+
+	if IsValid and IsValid(actor) and actor.IsPlayer and actor:IsPlayer() then
+		return Util.SteamID64(actor) or "unknown", Util.PlayerName(actor)
+	end
+
+	return "console", "console"
+end
+
 --- @param ply Player
 --- @return boolean
 function Util.IsStaff(ply)

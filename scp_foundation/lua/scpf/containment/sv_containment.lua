@@ -35,14 +35,6 @@ local function now()
 	return SCPF.Util.UnixTime()
 end
 
-local function actorLabel(actor)
-	if IsValid(actor) and actor:IsPlayer() then
-		return SCPF.Util.PlayerName(actor), SCPF.Util.SteamID64(actor) or ""
-	end
-	if type(actor) == "string" then return actor, "" end
-	return "console", ""
-end
-
 local function audit(action, actor, target, detail)
 	local A = SCPF.Audit
 	if not A then return end
@@ -78,7 +70,7 @@ local function staffRecipients()
 	return out
 end
 
-local function publish(scpId, state, name, steamid, reason)
+local function publish(scpId, state, name, reason)
 	local def = Containment.Get(scpId)
 	local at = now()
 	if SCPF.Net and SCPF.Net.Send then
@@ -155,7 +147,7 @@ function Containment.Breach(scpId, actor, reason)
 	end
 
 	reason = SCPF.Util.SanitizeString(reason or "", 160)
-	local name, steamid = actorLabel(actor)
+	local steamid, name = SCPF.Util.ActorIdentity(actor)
 
 	Containment.SetState(scpId, "breached", { by = name, reason = reason, at = now() })
 	Containment.Server.lastBreachAt = now()
@@ -166,11 +158,11 @@ function Containment.Breach(scpId, actor, reason)
 		Facility.SetAlert(target, actor, ("containment breach: %s"):format(def.name))
 	end
 
-	publish(scpId, "breached", name, steamid, reason)
+	publish(scpId, "breached", name, reason)
 	scheduleAutoRecontain(scpId)
 
 	log.Warn("%s breached by %s (%s)", def.name, name, reason ~= "" and reason or "no reason")
-	audit("containment.breach", steamid ~= "" and steamid or name, scpId,
+	audit("containment.breach", steamid, scpId,
 		("%s breached: %s"):format(def.name, reason))
 	hook.Run("SCPF.Containment.Breached", scpId, actor, reason)
 	return true
@@ -191,18 +183,18 @@ function Containment.Recontain(scpId, actor, reason)
 	if not allowed then return false, gateErr end
 
 	reason = SCPF.Util.SanitizeString(reason or "", 160)
-	local name, steamid = actorLabel(actor)
+	local steamid, name = SCPF.Util.ActorIdentity(actor)
 
 	Containment.SetState(scpId, "contained", { by = name, reason = reason, at = now() })
 	cancelAutoRecontain(scpId)
-	publish(scpId, "contained", name, steamid, reason)
+	publish(scpId, "contained", name, reason)
 
 	if Facility and Facility.SetAlert and not Containment.AnyBreached() then
 		Facility.ResetAlert(actor, "all SCPs contained")
 	end
 
 	log.Info("%s recontained by %s", def.name, name)
-	audit("containment.recontain", steamid ~= "" and steamid or name, scpId,
+	audit("containment.recontain", steamid, scpId,
 		("%s recontained: %s"):format(def.name, reason))
 	hook.Run("SCPF.Containment.Recontained", scpId, actor, reason)
 	return true

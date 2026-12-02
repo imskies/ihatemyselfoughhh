@@ -55,7 +55,7 @@ Command: `LUA=lua LUAC=luac bash tests/run.sh`. Last run in this repository: **1
 | Offline GMod shim, server + client boot | 29 server modules and 20 client modules loaded, 0 failed, 0 skipped |
 | `core_spec` | 18 assertions — config/net/permissions/loader contracts |
 | `roles_spec`, `persistence_spec`, `character_spec` | 41 / 42 / 37 — definitions, whitelist gating, driver ownership, serialise round-trip |
-| `chat_spec`, `staff_spec` | 45 / 28 |
+| `chat_spec`, `staff_spec` | 45 / 41 |
 | `facility_spec`, `containment_spec`, `scp_spec` | 56 / 48 / 36 — 173 and 096 now share `sv_scp_base.lua`; the spec loads that base first |
 | `sqlite_spec` | 42 — schema statements, escaping, ownership clauses, prefix validation, error degradation, executed against a recording `sql` facade |
 | `darkrp_spec` | 27 — backend resolution in all three modes, category/job registration, team mapping, one failing job isolated, no DarkRP table writes |
@@ -73,9 +73,6 @@ but not the engine running them. This is code verification, not a playtest.
 
 ## Known debt (deliberately not fixed here)
 
-- Identity formatting has two shapes: `actorIdentity` in the audit module returns `(steamid64, name)`,
-  `actorLabel` in facility/containment returns `(name, steamid64)`. Renamed to remove the trap; one
-  helper in `SCPF.Util` is the real fix.
 - The SQLite driver and DarkRP adapter are exercised against fakes, never against a live library or
   DarkRP build. Their API shape still needs one boot on a real server.
 - The shared SCP base covers 173 and 096 only. A third SCP that is not a contact killer (a timer,

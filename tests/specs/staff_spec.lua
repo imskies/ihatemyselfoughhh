@@ -125,6 +125,25 @@ local Staff = SCPF.Staff
 assert(Audit and Staff, "staff modules defined")
 
 --------------------------------------------------------------------------
+-- Actor identity: the single formatter audit, facility and containment share
+--------------------------------------------------------------------------
+
+local actorId, actorName = SCPF.Util.ActorIdentity(admin)
+eq(actorId, "76561198000000001", "actor identity: player id is the SteamID64")
+eq(actorName, "Dr. Reyes", "actor identity: player name is the nickname")
+local labelId, labelName = SCPF.Util.ActorIdentity("server")
+eq(labelId, "server", "actor identity: a label is its own id")
+eq(labelName, "server", "actor identity: a label is its own name")
+local nilId, nilName = SCPF.Util.ActorIdentity(nil)
+eq(nilId, "console", "actor identity: nil is console")
+eq(nilName, "console", "actor identity: nil name is console")
+local emptyId, emptyName = SCPF.Util.ActorIdentity("")
+eq(emptyId, "console", "actor identity: an empty label is console")
+eq(emptyName, "console", "actor identity: an empty label name is console")
+local otherId = SCPF.Util.ActorIdentity({})
+eq(otherId, "console", "actor identity: a non-player value is console")
+
+--------------------------------------------------------------------------
 -- Audit ring buffer
 --------------------------------------------------------------------------
 
@@ -133,6 +152,8 @@ for i = 1, 250 do
 end
 
 eq(#Audit.Ring, 200, "ring buffer is bounded at 200")
+eq(Audit.Ring[#Audit.Ring].actor, "76561198000000001", "audit stores the actor SteamID64")
+eq(Audit.Ring[#Audit.Ring].actorName, "Dr. Reyes", "audit stores the actor nickname")
 eq(Audit.Ring[#Audit.Ring].detail, "entry 250", "newest entry kept")
 eq(Audit.Ring[1].detail, "entry 51", "oldest entries evicted")
 
@@ -152,6 +173,11 @@ SCPF.Persistence.WriteAudit = function() error("database gone") end
 local okWrite = pcall(Audit.Write, admin, "test.degraded", target, "still recorded")
 ok(okWrite, "audit survives a persistence failure")
 eq(Audit.Ring[#Audit.Ring].action, "test.degraded", "entry still in the ring")
+
+-- A missing actor must never leave the documented actor column blank.
+local unattributed = Audit.Write(nil, "test.console", "", "")
+eq(unattributed.actor, "console", "audit: nil actor is console")
+eq(unattributed.actorName, "console", "audit: nil actor name is console")
 
 --------------------------------------------------------------------------
 -- Command registration
