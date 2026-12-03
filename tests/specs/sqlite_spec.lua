@@ -15,24 +15,42 @@ if root == "" then root = "./" end
 -- Recording sql facade
 --------------------------------------------------------------------------
 local statements = {}
-local behaviour = { failNext = nil, rows = {}, insertedId = 7 }
+local behaviour = { failNext = nil, rows = {}, insertedId = 7, lastError = "" }
+
+-- sql.Query is documented to return every column value -- INTEGER columns
+-- included -- as a string, SQL NULL as the string "NULL", nil for an empty
+-- result set and false on error. The facade copies that exactly, because a
+-- driver that only works with numbers is a driver that fails on the engine.
+local function asTheEngineReturnsThem(rows)
+	local out = {}
+	for i = 1, #rows do
+		local copy = {}
+		for key, value in pairs(rows[i]) do
+			copy[key] = value == nil and "NULL" or tostring(value)
+		end
+		out[i] = copy
+	end
+	return out
+end
 
 _G.sql = {
 	Query = function(statement)
 		statements[#statements + 1] = statement
 		if behaviour.failNext then
-			local err = behaviour.failNext
+			behaviour.lastError = behaviour.failNext
 			behaviour.failNext = nil
-			return nil, err
+			return false
 		end
 		if statement:find("last_insert_rowid", 1, true) then
-			return { { id = behaviour.insertedId } }
+			return { { id = tostring(behaviour.insertedId) } }
 		end
 		if statement:match("^%s*SELECT") then
-			return behaviour.rows
+			if #behaviour.rows == 0 then return nil end
+			return asTheEngineReturnsThem(behaviour.rows)
 		end
 		return {}
 	end,
+	LastError = function() return behaviour.lastError end,
 }
 
 --------------------------------------------------------------------------
@@ -136,6 +154,9 @@ local row = S.GetCharacter(7, "76561198000000001")
 check("owner read returns a row", row ~= nil)
 check("read filters by owner", last():find("AND steamid64 = '76561198000000001'", 1, true) ~= nil)
 check("read filters by id", last():find("WHERE id = 7", 1, true) ~= nil)
+check("character id is numeric after a read", type(row.id) == "number", type(row.id))
+check("character slot is numeric after a read", type(row.slot) == "number", type(row.slot))
+eq("character slot survives the string round-trip", row.slot, 1)
 
 behaviour.rows = {}
 check("empty result returns nil", S.GetCharacter(7, "76561198000000002") == nil)
@@ -149,12 +170,49 @@ check("owner delete succeeds", deleted == true, tostring(deleteErr))
 check("delete scopes by owner", last():find("WHERE id = 7 AND steamid64 = '76561198000000001'", 1, true) ~= nil)
 
 --------------------------------------------------------------------------
+-- sql.Query hands back strings; the driver must hand back numbers
+--
+-- This is the regression that made every stored character unselectable:
+-- a slot read as "1" never equals the number 1 the client sends.
+--------------------------------------------------------------------------
+behaviour.rows = {
+	{ id = 9, steamid64 = "76561198000000001", slot = 2, name = "B. Reyes",
+		job = "dclass", data = "{}", created = 1000, updated = 2000 },
+}
+local listed = S.ListCharacters("76561198000000001")
+eq("list returns every owned row", #listed, 1)
+eq("listed id is a number", listed[1].id, 9)
+eq("listed slot is a number", listed[1].slot, 2)
+eq("listed created is a number", listed[1].created, 1000)
+eq("listed name is untouched", listed[1].name, "B. Reyes")
+check("a string slot cannot reach gameplay code", type(listed[1].slot) == "number")
+
+behaviour.rows = { { perm = "scpf.staff.breach", expires = 1234, granted_by = "console" } }
+local grants = S.ListGrants("76561198000000001")
+eq("grant expiry is a number", grants[1].expires, 1234)
+check("grant expiry can be compared with a number", type(grants[1].expires) == "number")
+
+behaviour.rows = { { id = 4, ts = 1700, actor = "console", action = "test", target = "", detail = "" } }
+local audited = S.RecentAudit(5)
+eq("audit timestamp is a number", audited[1].ts, 1700)
+
+behaviour.rows = { { steamid64 = "76561198000000001", first_seen = 100, last_seen = 200 } }
+local account = S.GetAccount("76561198000000001")
+eq("account first_seen is a number", account.first_seen, 100)
+eq("account last_seen is a number", account.last_seen, 200)
+
+--------------------------------------------------------------------------
 -- Failure degrades to an error, not an exception
 --------------------------------------------------------------------------
 behaviour.failNext = "database is locked"
 local failedUpdate, failedErr = S.UpdateCharacter(7, "76561198000000001", "New", "researcher", "{}", 2000)
 check("failed update returns false", failedUpdate == false)
 eq("failed update returns the driver error", failedErr, "database is locked")
+
+behaviour.failNext = "database is locked"
+local noRows, readErr = S.ListCharacters("76561198000000001")
+check("a failed character read returns nil, not an empty list", noRows == nil)
+eq("character read returns the driver error", readErr, "database is locked")
 
 --------------------------------------------------------------------------
 -- Audit and grants
@@ -182,6 +240,17 @@ local joined = table.concat(statements, "\n")
 check("hostile prefix never reaches SQL", joined:find("bad; DROP", 1, true) == nil)
 
 overrides["scpf.persistence.table_prefix"] = nil
+
+--------------------------------------------------------------------------
+-- A schema that cannot be created fails the driver instead of "succeeding"
+-- with no tables -- a locked or read-only database used to look like a player
+-- with no characters.
+--------------------------------------------------------------------------
+behaviour.failNext = "unable to open database file"
+local schemaOk, schemaErr = S.Init()
+check("a schema that cannot be created fails init", schemaOk == false)
+check("init reports the engine error",
+	schemaErr ~= nil and tostring(schemaErr):find("unable to open", 1, true) ~= nil)
 
 --------------------------------------------------------------------------
 -- Missing library

@@ -62,9 +62,15 @@ function Persistence.Use(id)
 	end
 
 	if type(driver.Init) == "function" then
-		local initOk, err = pcall(driver.Init, driver)
-		if not initOk then
-			return false, ("driver %q failed to initialise: %s"):format(id, tostring(err))
+		local called, initOk, err = pcall(driver.Init, driver)
+		if not called then
+			return false, ("driver %q failed to initialise: %s"):format(id, tostring(initOk))
+		end
+		-- `Init` answers false when it could not build its schema. Ignoring that
+		-- made a locked or read-only database report "ready" and then serve an
+		-- empty character list.
+		if initOk == false then
+			return false, ("driver %q could not start: %s"):format(id, tostring(err or "unknown error"))
 		end
 	end
 
@@ -79,9 +85,14 @@ function Persistence.GetDriverId()
 	return Persistence.DriverId or "none"
 end
 
+--- True when a driver can serve reads and writes right now. The memory fallback
+--- counts: it is a working store for this session, only not a durable one, which
+--- is what `Status = "degraded"` says. Treating degraded as "not ready" made
+--- audit rows and grants silently skip the working fallback.
 --- @return boolean
 function Persistence.Ready()
-	return Persistence.Driver ~= nil and Persistence.Status == "ok"
+	return Persistence.Driver ~= nil
+		and (Persistence.Status == "ok" or Persistence.Status == "degraded")
 end
 
 --------------------------------------------------------------------------
@@ -180,10 +191,11 @@ end
 --------------------------------------------------------------------------
 
 --- @param steam64 string
---- @return table rows (may be empty)
+--- @return table|nil rows, string|nil err
 function Persistence.ListGrants(steam64)
-	local rows = call("ListGrants", steam64)
-	return type(rows) == "table" and rows or {}
+	local rows, err = call("ListGrants", steam64)
+	if type(rows) ~= "table" then return nil, err or "grant read failed" end
+	return rows
 end
 
 --- @return boolean ok
@@ -210,13 +222,14 @@ function Persistence.WriteAudit(row)
 end
 
 --- @param limit number|nil
---- @return table rows
+--- @return table|nil rows, string|nil err
 function Persistence.RecentAudit(limit)
 	limit = math.floor(tonumber(limit) or 50)
 	if limit < 1 then limit = 1 end
 	if limit > MAX_AUDIT_LIMIT then limit = MAX_AUDIT_LIMIT end
-	local rows = call("RecentAudit", limit)
-	return type(rows) == "table" and rows or {}
+	local rows, err = call("RecentAudit", limit)
+	if type(rows) ~= "table" then return nil, err or "audit read failed" end
+	return rows
 end
 
 --------------------------------------------------------------------------

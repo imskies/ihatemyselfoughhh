@@ -82,31 +82,73 @@ end
 Sqlite.Escape = esc
 
 --- Runs one statement. Returns a row table on success, nil + err on failure.
+--- `sql.Query` answers with a table for rows, **nil** for an empty result set
+--- and **false** on error -- three different things the callers should not have
+--- to remember. Normalised here, once.
 --- @param statement string
 --- @return table|nil rows, string|nil err
 local function query(statement)
 	if type(statement) ~= "string" then return nil, "statement must be a string" end
-	local rows, err = sql.Query(statement)
-	if rows == nil then
-		return nil, tostring(err or "sql error")
+
+	local rows = sql.Query(statement)
+	if rows == false then
+		local message = "sql error"
+		if type(sql.LastError) == "function" then
+			message = tostring(sql.LastError() or message)
+		end
+		return nil, message
 	end
+	if rows == nil then return {} end
 	return rows
+end
+
+--- `sql.Query` returns every column value as a string, including INTEGER
+--- columns ("7", not 7), and a SQL NULL as the string "NULL". Gameplay code
+--- compares ids, slots and expiry stamps against numbers, so the driver turns
+--- the numeric columns back into numbers here -- the one place that knows the
+--- schema. Without this, `row.slot == 1` is `"1" == 1`: false. A stored
+--- character can never be selected, and a grant's expiry cannot be compared.
+--- @param value any
+--- @return number|nil
+local function numberOf(value)
+	if value == nil then return nil end
+	return tonumber(value)
+end
+
+--- @param row table
+--- @return table
+local function normaliseCharacter(row)
+	if type(row) ~= "table" then return row end
+	row.id = numberOf(row.id)
+	row.slot = numberOf(row.slot)
+	row.created = numberOf(row.created)
+	row.updated = numberOf(row.updated)
+	return row
 end
 
 --------------------------------------------------------------------------
 -- Schema
 --------------------------------------------------------------------------
 
+-- Every statement a failed schema run rejected. `Init` reports the first one,
+-- so a read-only or locked database fails the driver instead of "succeeding"
+-- with no tables -- which used to look to the player like a character that
+-- could not be selected.
+local schemaErrors = {}
+
 local function createTable(statement)
 	local _, err = query(statement)
 	if err then
 		log.Error("schema: %s", err)
-		return false
+		schemaErrors[#schemaErrors + 1] = err
+		return false, err
 	end
 	return true
 end
 
 function Sqlite.Init()
+	schemaErrors = {}
+
 	if type(sql) ~= "table" or type(sql.Query) ~= "function" then
 		return false, "sql library unavailable"
 	end
@@ -165,6 +207,10 @@ function Sqlite.Init()
 			detail TEXT NOT NULL DEFAULT ''
 		)]]):format(audit))
 
+	if #schemaErrors > 0 then
+		return false, ("could not create the schema: %s"):format(tostring(schemaErrors[1]))
+	end
+
 	return true
 end
 
@@ -193,7 +239,10 @@ function Sqlite.GetAccount(steam64)
 		SELECT steamid64, first_seen, last_seen FROM %s WHERE steamid64 = %s LIMIT 1]]):format(
 		Sqlite.Tables.accounts, esc(steam64)))
 	if not rows or not rows[1] then return nil end
-	return rows[1]
+	local row = rows[1]
+	row.first_seen = numberOf(row.first_seen)
+	row.last_seen = numberOf(row.last_seen)
+	return row
 end
 
 function Sqlite.TouchAccount(steam64, now)
@@ -208,11 +257,13 @@ end
 --------------------------------------------------------------------------
 
 function Sqlite.ListCharacters(steam64)
-	local rows = query(([[
+	local rows, err = query(([[
 		SELECT id, steamid64, slot, name, job, data, created, updated
 		FROM %s WHERE steamid64 = %s ORDER BY slot ASC]]):format(
 		Sqlite.Tables.characters, esc(steam64)))
-	return rows or {}
+	if not rows then return nil, err end
+	for i = 1, #rows do normaliseCharacter(rows[i]) end
+	return rows
 end
 
 function Sqlite.GetCharacter(id, steam64)
@@ -221,7 +272,7 @@ function Sqlite.GetCharacter(id, steam64)
 		FROM %s WHERE id = %s AND steamid64 = %s LIMIT 1]]):format(
 		Sqlite.Tables.characters, esc(id), esc(steam64)))
 	if not rows or not rows[1] then return nil end
-	return rows[1]
+	return normaliseCharacter(rows[1])
 end
 
 function Sqlite.CreateCharacter(steam64, slot, name, job, dataJson, now)
@@ -258,10 +309,12 @@ end
 --------------------------------------------------------------------------
 
 function Sqlite.ListGrants(steam64)
-	local rows = query(([[
+	local rows, err = query(([[
 		SELECT perm, expires, granted_by FROM %s WHERE steamid64 = %s]]):format(
 		Sqlite.Tables.grants, esc(steam64)))
-	return rows or {}
+	if not rows then return nil, err end
+	for i = 1, #rows do rows[i].expires = numberOf(rows[i].expires) end
+	return rows
 end
 
 function Sqlite.SaveGrant(steam64, perm, expires, grantedBy)
@@ -298,10 +351,12 @@ function Sqlite.RecentAudit(limit)
 	if limit < 1 then limit = 1 end
 	if limit > 500 then limit = 500 end
 
-	local rows = query(([[
+	local rows, err = query(([[
 		SELECT ts, actor, action, target, detail FROM %s
 		ORDER BY id DESC LIMIT %s]]):format(Sqlite.Tables.audit, esc(limit)))
-	return rows or {}
+	if not rows then return nil, err end
+	for i = 1, #rows do rows[i].ts = numberOf(rows[i].ts) end
+	return rows
 end
 
 Persistence.RegisterDriver("sqlite", function() return Sqlite end)

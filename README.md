@@ -27,6 +27,7 @@ scp_foundation/            the addon you install
   lua/scpf/facility/       alert levels
   lua/scpf/containment/    SCP registry + containment state machine
   lua/scpf/scp/            per-SCP behaviour modules
+  lua/scpf/economy/        balances: one write path, character blob or DarkRP wallet
 docs/                      design, migration, protocol, database, licensing, recon
 tests/                     offline GMod API shim + Lua specs
 tools/                     reference recon analyser (read-only scanner)
@@ -38,15 +39,53 @@ reference/                 the archived framework, read-only, git-ignored
 1. Copy or symlink `scp_foundation/` into `garrysmod/addons/` on the server **and** the client
    collection (or publish it as one Workshop addon).
 2. Start the server. The console prints a boot line per realm:
-   `[SCPF][boot] server 1.0.0: N loaded, 0 failed`.
-3. Join. The character menu opens by itself; create a character; pick a role.
+   `[SCPF][boot] server 1.0.1: N loaded, 0 failed`.
+3. Join. The character menu opens by itself on the **Character** tab: create a character and click
+   **Play**. The terminal closes while the role is applied; reopen it with `scpf_menu` and pick a role
+   on the **Roles** tab. A role cannot be taken before a character exists, and the server says so if a
+   client asks anyway.
 
 Nothing else is required. DarkRP is **optional** — the native role backend works standalone.
+
+### Test it locally
+
+**No Python needed for the addon.** The shortest route: copy `scp_foundation/` into `garrysmod/addons/`
+on the server **and every client**, start Garry's Mod and run `map gm_construct` in the console. The
+plain checklist is [`launcher/CHECKLIST.md`](launcher/CHECKLIST.md).
+
+The repository also includes a launcher that finds Garry's Mod, mounts the addon into `garrysmod/addons`
+without overwriting a folder it did not create, starts a listen server, and records a 27-point test
+checklist with the exact console commands and expected results.
+
+- **Windows:** double-click `Launch-SCPF-Test.bat` and choose the one-click run.
+- **Linux/macOS:** `./launch-scpf-test.sh run`
+- **Any OS with Python 3.8+:** `python3 launcher/scpf_launcher.py run`
+
+Reports are written to `launcher/test-runs/`; see [`docs/TESTING.md`](docs/TESTING.md) for options,
+the solo and two-client paths, and troubleshooting.
+
+**No Python?** The addon never needs it. Double-click `Launch-SCPF-Test-NoPython.bat` on Windows (or
+run `./launch-no-python.sh` on Linux/macOS), or simply copy `scp_foundation/` into
+`garrysmod/addons/` on the server **and every client**, start Garry's Mod and run `map gm_construct`
+in the console. Keep the batch beside the `scp_foundation` folder; if it is in Downloads and the
+addon is elsewhere, point at the folder containing `addon.json` and `lua\scpf\manifest.lua` with
+`--source`. If the addon is already inside `garrysmod/addons/` (under any folder name), the batch
+detects it, skips the source step and just launches. The Windows batch
+reads all Steam libraries when it can find the Steam install, so a normal `E:\steamlibrary` setup is
+detected; it prints a plan before changing anything. Preview it with
+`Launch-SCPF-Test-NoPython.bat "E:\steamlibrary" --dry-run`. The plain-language
+checklist is [`launcher/CHECKLIST.md`](launcher/CHECKLIST.md); the Python launcher only adds scored
+answers and a report.
 
 MTF and SCP slots are **whitelisted by default**: they need the permission `scpf.roles.mtf_unit`
 (respectively `scpf.roles.scp173`, `scpf.roles.scp096`, …). Grant it in-game with
 `scpf_grant <player> scpf.roles.mtf_unit 0` or from your admin mod; staff bypass the check. If you want
 an open role list, set `whitelisted = false` on that role in a server override.
+
+Money has one owner: `SCPF.Economy.Apply(ply, delta, reason)`. By default the balance lives in the
+character blob; with DarkRP installed and `scpf.economy.backend` on `auto`, it lives in the DarkRP
+wallet instead and the blob stays at zero. Every accepted change writes one audit row
+(`economy.credit` / `economy.debit`), and a refused change writes nothing at all.
 
 The containment loop works without an admin at a console: an SCP player calls `scpf_scp_escape` (its
 role holds `scpf.scp.escape`) to start its own breach, and MTF calls `scpf_mtf_recontain <scpId>` (role
@@ -63,28 +102,43 @@ trail; these are permissions, not bypasses.
 
 | Integration | Detected by | What the framework uses it for | If absent |
 |---|---|---|---|
-| DarkRP | `DarkRP` global + `RPExtraTeams` | optional job backend (`scpf.roles.backend = darkrp`) | native team backend |
+| DarkRP | `DarkRP` global + `RPExtraTeams` | optional job backend (`scpf.roles.backend = darkrp`) and wallet (`scpf.economy.backend`) | native team backend; character-blob balance |
 | ULX / SAM / ServerGuard | usergroup only | nothing directly; admins resolve through `IsAdmin`/`IsSuperAdmin` | same |
 | Custom permission source | `SCPF.Permissions.RegisterResolver` | maps external groups to `scpf.*` permissions | deny by default |
 | MySQL (`mysqloo`) | not used yet | future driver | SQLite driver |
 
 The framework deliberately does **not** read `RPExtraTeams`, `DarkRP.*` or any other addon's
-internals outside `roles/sv_adapter_darkrp.lua`.
+internals outside `roles/sv_adapter_darkrp.lua` and `economy/sv_backend_darkrp.lua`; the only other
+place those globals appear is the presence probe in `core/sh_integrations.lua`.
 
 ## First-run checklist
 
 - [ ] Console shows `0 failed` on both realms. If not, `scpf_status` prints the failing module ids.
 - [ ] `data/scpf/config.json` appears after the first `scpf_config_set` or a clean shutdown; it is
       only written when there is something to persist (an empty or missing file is normal).
-- [ ] Create a character, change role, disconnect, reconnect: the character is still there.
+- [ ] Join: the Character tab is in front. Create a character, click **Play**, reopen with
+      `scpf_menu`, then choose a role on the Roles tab.
+- [ ] Change role, disconnect, reconnect: the character is still listed; selecting it again
+      restores its role. Set `scpf.character.autoload_slot` to a slot (0 disables it), run
+      `scpf_config_save`, and restart to test autoload.
 - [ ] `scpf_alert yellow "test"` as an admin changes the HUD banner and writes an audit row.
-- [ ] `scpf_breach 173` is refused for a non-staff player and audited for staff.
+- [ ] `scpf_breach 173` is refused for a non-staff player and audited for staff. It also obeys the
+      population gate, so use two players or set `scpf.containment.min_players` to 0 first.
+- [ ] SCP loop (two clients — the second on a second machine/VM signed into a different Steam
+      account; launch GMod there and run `connect <server LAN IP>:27015`, or use the Python launcher's
+      `second-client` command. Or solo after running `scpf_config_set scpf.containment.min_players 0`
+      in the **server console**): run `scpf_grant <scp player> scpf.roles.scp173 0` and
+      `scpf_grant <mtf player> scpf.roles.mtf_unit 0`. Take SCP-173, then type `scpf_scp_escape` in the
+      SCP player's console. It freezes while the other client looks at it; put that client on the MTF
+      role and type `scpf_mtf_recontain 173`. Bots are not observers and do not count toward the
+      breach gate.
 - [ ] Set `scpf.persistence.driver` to `memory` only for tests; a live server should use `sqlite`.
 
 ## Configuration
 
 Defaults live in `lua/scpf/config/sh_defaults.lua` and are validated at boot. Overrides are written to
-`data/scpf/config.json` and are read on boot:
+`data/scpf/config.json` and are applied at file scope, before the persistence driver, table prefix,
+role backend and team base are resolved:
 
 ```json
 {
@@ -135,6 +189,7 @@ invocation is recorded as actor `console`.
 | Roles missing / no teams | manifest failure in `roles.*` | `scpf_status`; a roles failure disables character + chat role lookups |
 | DarkRP jobs not appearing | `scpf.roles.backend` is `native` | set `auto` or `darkrp`, restart; see `MIGRATION.md` |
 | Chat commands do nothing | `scpf.chat.enabled` false, or the prefix is wrong | prefixes are `/ic`, `/lo`, `/ooc`, `/d`, `/r`, `/a`, `/me` |
+| The boot line still says `1.0.0` after an update | an older copy of the addon is still mounted | keep exactly one scpf folder under `garrysmod/addons/`, delete the stale one, restart |
 
 ## Verification status
 
@@ -144,22 +199,35 @@ Run it yourself:
 LUA=lua LUAC=luac bash tests/run.sh
 ```
 
-Last run in this repository: **12 specs, 0 failed**, exit 0, after `luac -p` accepted all 40 Lua files
+Last run in this repository: **14 specs, 0 failed**, exit 0, after `luac -p` accepted all 43 Lua files
 (Lua 5.1 semantics). `tests/run.sh` runs the syntax pass first and then one process per spec, so a spec
 cannot hide behind another's globals.
 
-The integration spec is the one that matters most: it boots both realms, spawns two players, creates and
-selects their characters, checks the role/team/model/health were applied, checks the client permission
-mirror denies a staff permission, routes OOC chat, changes the site alert, breaches (with the population
-gate satisfied) and recontains SCP-173, checks the audit trail, proves an unprivileged command is refused
-and a repeated one is cooled down, and checks disconnect cleanup.
+The integration spec is the one that matters most: it boots both realms, spawns three players, creates
+and selects their characters, checks the role/team/model/health were applied, checks a role change straight
+after Play is accepted and that pressing Play again keeps the role and the cooldown, checks that a job
+which is no longer joinable falls back to the default instead of blocking the load, checks the client
+permission mirror denies a staff permission, routes OOC chat, changes the site alert, breaches (with the
+population gate satisfied) and recontains SCP-173, checks the audit trail, proves a stored grant is
+loaded when its account joins, proves an unprivileged command is refused and a repeated one is cooled
+down, and checks disconnect cleanup.
+
+`economy_spec` (68 checks) proves the balance rule refuses an overdraft without writing the balance or
+an audit row, that a refused change leaves both untouched, that an accepted one writes the balance,
+one audit row and the change event, and that the backend follows `scpf.economy.backend` with the
+character blob as the fallback. Its DarkRP wallet backend runs against a two-function double.
+
+The launcher has its own suite: `python3 -m unittest discover -s launcher/tests -v` — 58 tests for
+Steam library parsing, path normalisation, safe install/uninstall, launch command construction and
+checklist/report rendering. Like the Lua suite, it uses fakes: no Garry's Mod was launched here.
 
 **Limits, stated plainly:** none of this ran on a live Garry's Mod server. The harness is an API shim,
 not the engine. Rendering, physics, real traces and real `net` serialisation were **not** executed, and
 neither was a live SQLite library or DarkRP install. The SQLite driver and the DarkRP adapter are
 executed against recording fakes (`sqlite_spec`, `darkrp_spec`): schema statements, escaping, ownership
 clauses, registration calls and fallback behaviour are checked, but that is not the same as the engine
-running them. Treat gameplay as code-verified, not play-tested — run it on a test server before your
+running them. The SQLite fake does return the string-typed columns the engine returns (that is how the
+slot bug that blocked character selection was reproduced offline), but a live library is still unproven. Treat gameplay as code-verified, not play-tested — run it on a test server before your
 live one.
 
 ## Licence and credits

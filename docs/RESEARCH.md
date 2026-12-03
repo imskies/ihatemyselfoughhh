@@ -104,6 +104,6 @@ machine with guards; optional DarkRP adapter that fails soft.
 Deliberately not adopted: per-SCP hook soup, client-side observation authority, unregistered network
 strings, `RunString` configuration, and vendored third-party content.
 
-Deferred until the reference is better understood per-system: inventory, medical, economy, progression,
+Deferred until the reference is better understood per-system: inventory, medical, progression,
 weapons, disguise, vents, raid locker, verification/kiosk, mining, K9, vehicles. `ROADMAP.md` lists the
-interface each must implement.
+interface each must implement; economy was the first of these to ship (`SCPF.Economy`).

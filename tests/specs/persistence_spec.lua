@@ -14,6 +14,18 @@ checkTruthy("persistence: ready after selection", P.Ready())
 -- Fresh state so specs do not depend on load order.
 P.Driver.Init()
 
+-- A driver that cannot build its schema must not be reported as ready: a locked
+-- or read-only database used to boot "ok" and then serve an empty character
+-- list, which the player saw as "No character in that slot."
+P.RegisterDriver("broken", function()
+	return { Init = function() return false, "disk on fire" end }
+end)
+local brokenOk, brokenErr = P.Use("broken")
+checkEqual("persistence: a driver whose init fails is refused", brokenOk, false)
+checkTruthy("persistence: the refusal names the reason",
+	brokenErr ~= nil and tostring(brokenErr):find("disk on fire", 1, true) ~= nil)
+checkEqual("persistence: the working driver stays selected", P.GetDriverId(), "memory")
+
 local STEAM = "76561198000000001"
 local OTHER = "76561198000000002"
 
@@ -117,3 +129,9 @@ checkTruthy("characters: deleted row is gone", P.GetCharacter(id, STEAM) == nil)
 checkFalsy("persistence: unknown driver rejected", P.Use("nope"))
 checkTruthy("persistence: still ready after a failed selection", P.Ready())
 checkEqual("persistence: driver unchanged", P.GetDriverId(), "memory")
+
+-- The memory fallback is a working store for the session; only durability is
+-- lost. Modules gate their writes on Ready(), so degraded must still count.
+P.Status = "degraded"
+checkTruthy("persistence: the memory fallback is ready for the session", P.Ready())
+P.Status = "ok"

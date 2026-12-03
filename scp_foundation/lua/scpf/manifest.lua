@@ -155,6 +155,20 @@ SCPF.Manifest = {
 			depends = { "core.commands", "audit.server", "character.server", "permissions.server" } },
 
 		------------------------------------------------------------------
+		-- Economy: one owner for balances, one path for every change
+		------------------------------------------------------------------
+		{ id = "economy.shared", realm = "shared",
+			files = { "economy/sh_economy.lua" }, depends = { "core.log", "core.util" } },
+
+		{ id = "economy.server", realm = "server",
+			files = { "economy/sv_economy.lua" },
+			depends = { "economy.shared", "character.server", "audit.server", "core.config" } },
+
+		{ id = "economy.backend.darkrp", realm = "server",
+			files = { "economy/sv_backend_darkrp.lua" },
+			depends = { "economy.server", "core.integrations" } },
+
+		------------------------------------------------------------------
 		-- Facility + containment
 		------------------------------------------------------------------
 		{ id = "facility.shared", realm = "shared",

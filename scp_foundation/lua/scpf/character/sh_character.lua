@@ -22,6 +22,7 @@ SCPF.Character = Character
 
 Character.DataVersion = 1
 Character.MaxPayloadBytes = 8192
+Character.MaxSlot = 8
 
 -- This module is listed before `core.config` in the manifest (it has no
 -- dependency on it), so `GetOr` must be looked up at call time, not bound here.

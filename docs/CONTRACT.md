@@ -7,7 +7,7 @@ Authoritative for every module. If code disagrees with this file, the code is wr
 - Single global: `SCPF`. No other globals may be created (the loader warns).
 - Layout: `SCPF.<Subsystem>` tables. Subsystems: `Log`, `Util`, `Config`, `Net`, `Permissions`,
   `Commands`, `Modules`, `Integrations`, `Roles`, `Persistence`, `Character`, `Chat`, `HUD`,
-  `Menu`, `Audit`, `Staff`, `Facility`, `Containment`, `Economy` (deferred).
+  `Menu`, `Audit`, `Staff`, `Facility`, `Containment`, `Economy`.
 - Files are `sh_*` (both realms), `sv_*` (server), `cl_*` (client), under `lua/scpf/<area>/`.
   Each file starts with `if SCPF and SCPF.X then return end` (or is a logic file with no table).
 - Module list, realm and `depends` live only in `lua/scpf/manifest.lua`.
@@ -32,6 +32,8 @@ SCPF.Config.Validate(type, v, def) -- -> ok, coerced, err  (pure, testable)
 ```
 Types: `boolean`, `number`, `string`, `enum`, `color`, `vector`, `list`, `flags`.
 `clientVisible=true` only for display-only values. Never use client config for authority.
+`data/scpf/config.json` is applied at file scope after the defaults, before persistence and roles
+resolve their boot settings; a later reload cannot change a value that was already baked in.
 
 ## Network
 
@@ -59,6 +61,7 @@ SCPF.Permissions.HasAny(ply, {...})
 SCPF.Permissions.Explain(ply, perm)              -- allowed, source
 ```
 Deny by default. Wildcards: `scpf.*`, `scpf.staff.*`. Never trust a client permission claim.
+Persisted grants are loaded on `PlayerInitialSpawn`; expiry is checked on read.
 
 ## Commands
 
@@ -98,6 +101,8 @@ SCPF.Persistence.ListGrants(steam64) / SaveGrant(...) / DeleteGrant(...)
 SCPF.Persistence.WriteAudit(row) / RecentAudit(limit)
 ```
 Drivers: `memory`, `sqlite`. Server falls back to memory and logs `degraded`.
+`Ready()` is true whenever a driver can serve reads and writes, including the
+memory fallback; `Status` (`ok` | `degraded`) says whether the store is durable.
 Writes are synchronous; callbacks are not used. Every value is parameterised.
 
 ## Characters
@@ -110,6 +115,28 @@ SCPF.Character.GetActive(ply) -> table|nil
 SCPF.Character.Save(ply) -> ok
 ```
 Account = SteamID64. Character = gameplay row owned by that account. Client never supplies its SteamID.
+
+## Economy
+
+```lua
+SCPF.Economy.Get(ply)                           -- -> amount|nil, err
+SCPF.Economy.CanAfford(ply, amount)             -- -> boolean
+SCPF.Economy.Apply(ply, delta, reason[, actor]) -- -> ok, newBalance|err
+SCPF.Economy.Compute(balance, delta[, max])     -- pure: -> ok, newBalance|nil, err
+```
+
+Server-only except `Compute`, which is pure and shared. `Apply` is the only
+write path: read, check, write once, audit row, then `SCPF.EconomyChanged`. A refused change writes no balance and no audit row. A
+negative delta that would take the balance below zero is refused, never clamped
+to zero; a credit above `SCPF.Economy.MaxBalance` (1e12, the character loader's
+ceiling) is clamped. Amounts are rounded to hundredths.
+
+Backends are registered, like persistence drivers: `character` (the active
+character blob) and `darkrp` (the DarkRP wallet). `scpf.economy.backend` is
+`auto` (DarkRP when present), `character` or `darkrp`; the character backend is
+the fallback. The character backend only marks the session dirty —
+`Character.Save` remains the single SQL writer. No other module may write
+`data.currency` or a DarkRP wallet, and none may move money outside `Apply`.
 
 ## Chat
 

@@ -239,18 +239,30 @@ function Roles.Apply(ply, roleId, opts)
 		local ok, reason = Roles.CanJoin(ply, roleId)
 		if not ok then return false, reason end
 
-		local cooldown = cfg("scpf.roles.change_cooldown", 30)
-		local last = Roles.LastChange[ply]
-		if last and (CurTime() - last) < cooldown then
-			return false, ("wait %s before changing role again")
-				:format(SCPF.Util.FormatDuration(cooldown - (CurTime() - last)))
+		-- A character load re-applies the role the character already owns, so it
+		-- is exempt from the change cooldown -- but it must not clear it either,
+		-- or re-selecting a character would be a free reset mid-cooldown. The
+		-- cooldown is this module's state; nobody else writes it.
+		if not opts.noCooldown then
+			local cooldown = cfg("scpf.roles.change_cooldown", 30)
+			local last = Roles.LastChange[ply]
+			if last and (CurTime() - last) < cooldown then
+				return false, ("wait %s before changing role again")
+					:format(SCPF.Util.FormatDuration(cooldown - (CurTime() - last)))
+			end
 		end
 	end
 
 	-- Set the authoritative record *before* SetTeam, so the PlayerChangedTeam
 	-- hook sees a consistent state instead of a half-applied role.
 	Roles.ActiveRole[ply] = roleId
-	Roles.LastChange[ply] = CurTime()
+	-- A character load applies the role the character already owns; it is not a
+	-- role change by the player, so it must not start the change cooldown. With
+	-- the cooldown armed here, the very next click on the Roles tab was refused
+	-- with "wait 30s" right after Play.
+	if not opts.noCooldown then
+		Roles.LastChange[ply] = CurTime()
+	end
 	if Roles.Cleared then Roles.Cleared[ply] = nil end
 
 	ply:SetTeam(teamIndex)
@@ -353,6 +365,14 @@ if SCPF.Net then
 		rate = { limit = 3, window = 5 },
 		handler = function(ply, payload)
 			if not SCPF.Character or not SCPF.Character.GetActive or not SCPF.Character.GetActive(ply) then
+				-- The menu guards this too, but the server is authoritative: a client
+				-- that sends the request anyway gets an answer instead of silence.
+				local text = "Create or select a character before choosing a role."
+				if SCPF.Net and SCPF.Net.Send then
+					SCPF.Net.Send("scpf.chat.notice", ply, { text = text })
+				else
+					ply:PrintMessage(HUD_PRINTCENTER, text)
+				end
 				return
 			end
 			local ok, err = Roles.Apply(ply, payload.role)

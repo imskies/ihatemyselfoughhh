@@ -40,6 +40,7 @@ end
 
 --- @param slot number
 function Character.Select(slot)
+	slot = tonumber(slot)
 	if type(slot) ~= "number" or slot % 1 ~= 0 or slot < 1 then return end
 	if not SCPF.Net then return end
 	SCPF.Net.Send("scpf.char.select", nil, { slot = slot })
@@ -56,6 +57,7 @@ end
 
 --- @param id number
 function Character.Delete(id)
+	id = tonumber(id)
 	if type(id) ~= "number" or id % 1 ~= 0 or id < 1 then return end
 	if not SCPF.Net then return end
 	SCPF.Net.Send("scpf.char.delete", nil, { id = id })
@@ -86,10 +88,11 @@ if SCPF.Net then
 			active = { type = "boolean" },
 			name = { type = "string", maxLen = 64 },
 			job = { type = "string", maxLen = 48 },
+			slot = { type = "number", int = true, min = 0, max = Character.MaxSlot or 8 },
 		},
 		onReceive = function(payload)
 			if payload.active then
-				Character.ClientActive = { name = payload.name, job = payload.job }
+				Character.ClientActive = { name = payload.name, job = payload.job, slot = payload.slot }
 			else
 				Character.ClientActive = nil
 			end

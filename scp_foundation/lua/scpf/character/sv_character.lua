@@ -24,7 +24,7 @@ local log = SCPF.Log.Child("character")
 local P = SCPF.Persistence
 
 local TEAM_SPECTATOR = 1
-local MAX_SLOT = 8
+local MAX_SLOT = Character.MaxSlot or 8
 
 local function cfg(id, fallback)
 	return SCPF.Config.GetOr(id, fallback)
@@ -57,9 +57,11 @@ local function encodeList(characters)
 	local out = {}
 	for i = 1, #characters do
 		local row = characters[i]
+		-- The wire schema requires numbers, and the menu/delete paths compare
+		-- them, so a driver that hands back a numeric string is normalised here.
 		out[i] = {
-			id = row.id,
-			slot = row.slot,
+			id = tonumber(row.id) or 0,
+			slot = tonumber(row.slot) or 0,
 			name = row.name,
 			job = row.job,
 		}
@@ -92,6 +94,9 @@ local function sendActive(ply)
 		active = active ~= nil,
 		name = active and active.name or "",
 		job = active and active.job or "",
+		-- 0 means "no active character"; the client turns that into nil. The menu
+		-- uses the slot to highlight the character being played.
+		slot = active and active.slot or 0,
 	})
 end
 
@@ -134,6 +139,12 @@ function Character.Save(ply)
 	return true
 end
 
+--- Display name for a role id, for messages about a role that cannot be used.
+local function roleName(id)
+	local role = SCPF.Roles.Get(id)
+	return role and role.name or tostring(id)
+end
+
 --- Applies a character row to a player: role first, then identity.
 --- @param ply Player
 --- @param row table
@@ -152,22 +163,43 @@ local function applyCharacter(ply, row)
 
 	local current = session(ply)
 	current.active = {
-		id = row.id,
-		slot = row.slot,
+		id = tonumber(row.id) or row.id,
+		slot = tonumber(row.slot) or row.slot,
 		name = row.name,
 		job = roleId,
 		data = data,
 	}
 	current.dirty = false
 
-	-- A character load is not a job change: clear the cooldown so the first
-	-- role application is never rejected as "too soon".
-	SCPF.Roles.LastChange[ply] = nil
-
-	local applied, applyErr = SCPF.Roles.Apply(ply, roleId)
+	-- `noCooldown` exempts the load from the role-change cooldown without
+	-- clearing it: this module does not own that state.
+	local applied, applyErr = SCPF.Roles.Apply(ply, roleId, { noCooldown = true })
 	if not applied then
-		current.active = nil
-		return false, applyErr
+		-- The stored job can stop being joinable while the character is away:
+		-- someone else holds the last seat, the grant expired, the job was
+		-- removed. Refusing the whole load leaves the player unable to play at
+		-- all -- the "select a character first" wall again -- so load on the
+		-- default job and tell them which role they did not get.
+		local wanted = roleId
+		local fallback = cfg("scpf.roles.default_job", "dclass")
+		if fallback == wanted or not SCPF.Roles.Exists(fallback) then
+			current.active = nil
+			return false, applyErr
+		end
+
+		-- The session and the cached row must carry the job actually applied, or
+		-- the next Play retries the same taken seat.
+		roleId = fallback
+		data.job = fallback
+		current.active.job = fallback
+
+		if not SCPF.Roles.Apply(ply, fallback, { noCooldown = true }) then
+			current.active = nil
+			return false, applyErr
+		end
+
+		notice(ply, ("%s was not available (%s). You are on %s until you pick a role.")
+			:format(roleName(wanted), tostring(applyErr), roleName(fallback)))
 	end
 
 	ply:SetNWString("SCPF.Name", row.name)
@@ -195,14 +227,23 @@ local function beginSession(ply)
 
 	P.EnsureAccount(steam64, SCPF.Util.UnixTime())
 
-	local rows = P.ListCharacters(steam64)
-	current.characters = rows or {}
+	local rows, readErr = P.ListCharacters(steam64)
+	if not rows then
+		-- A locked or read-only database used to arrive here as "no characters",
+		-- and Play then answered "No character in that slot." -- the same screen
+		-- as a code bug. Say what actually happened instead.
+		log.Error("could not read characters for %s: %s", steam64, tostring(readErr))
+		notice(ply, "Character storage is unavailable right now. Reconnect once the server operator has fixed it.")
+		ply:SetTeam(TEAM_SPECTATOR)
+		return
+	end
+	current.characters = rows
 	sendList(ply)
 
 	local autoload = cfg("scpf.character.autoload_slot", 0)
 	if autoload and autoload > 0 then
 		for i = 1, #current.characters do
-			if current.characters[i].slot == autoload then
+			if tonumber(current.characters[i].slot) == autoload then
 				local ok, err = applyCharacter(ply, current.characters[i])
 				if not ok then
 					notice(ply, "Could not load character: " .. tostring(err))
@@ -242,6 +283,30 @@ hook.Add("PlayerDeath", "SCPF.Character.MarkDirty", function(ply)
 	local current = Character.Sessions[ply]
 	if current and current.active then
 		current.dirty = true
+	end
+end)
+
+-- A role change happens outside this module, but the cached character row is
+-- what a second "Play" reloads, so it has to carry the new role. Without this
+-- the player picked a role, pressed Play again and landed back on the blob's
+-- old job.
+hook.Add("SCPF.RoleChanged", "SCPF.Character.RoleSync", function(ply, roleId)
+	local current = Character.Sessions[ply]
+	if not current or not current.active then return end
+
+	current.active.job = roleId
+	if current.active.data then current.active.data.job = roleId end
+
+	for i = 1, #current.characters do
+		local row = current.characters[i]
+		if tonumber(row.id) == tonumber(current.active.id) then
+			row.job = roleId
+			if current.active.data then
+				local json = Character.Serialize(current.active.data)
+				if json then row.data = json end
+			end
+			break
+		end
 	end
 end)
 
@@ -299,6 +364,7 @@ if SCPF.Net then
 			active = { type = "boolean" },
 			name = { type = "string", maxLen = 64 },
 			job = { type = "string", maxLen = 48 },
+			slot = { type = "number", int = true, min = 0, max = MAX_SLOT },
 		},
 	})
 
@@ -330,9 +396,13 @@ if SCPF.Net then
 
 			if current.busy then return end
 
+			-- Compare as numbers: `sql.Query` hands every column back as a
+			-- string, so a strict `"1" == 1` here refused every stored character
+			-- with "no character in that slot".
+			local slot = tonumber(payload.slot)
 			local row
 			for i = 1, #current.characters do
-				if current.characters[i].slot == payload.slot then row = current.characters[i] break end
+				if tonumber(current.characters[i].slot) == slot then row = current.characters[i] break end
 			end
 
 			if not row then
@@ -368,7 +438,7 @@ if SCPF.Net then
 			end
 
 			for i = 1, #current.characters do
-				if current.characters[i].slot == payload.slot then
+				if tonumber(current.characters[i].slot) == payload.slot then
 					notice(ply, "That slot is already in use.")
 					return
 				end
@@ -405,7 +475,8 @@ if SCPF.Net then
 				return
 			end
 
-			current.characters = P.ListCharacters(current.account) or {}
+			local rows = P.ListCharacters(current.account)
+			if rows then current.characters = rows end
 			sendList(ply)
 
 			hook.Run("SCPF.CharacterCreated", ply, id, clean, defaultJob)
@@ -424,11 +495,11 @@ if SCPF.Net then
 
 			local owned = false
 			for i = 1, #current.characters do
-				if current.characters[i].id == payload.id then owned = true break end
+				if tonumber(current.characters[i].id) == payload.id then owned = true break end
 			end
 			if not owned then return end
 
-			if current.active and current.active.id == payload.id then
+			if current.active and tonumber(current.active.id) == payload.id then
 				notice(ply, "You cannot delete the character you are playing.")
 				return
 			end
@@ -439,7 +510,8 @@ if SCPF.Net then
 				return
 			end
 
-			current.characters = P.ListCharacters(current.account) or {}
+			local rows = P.ListCharacters(current.account)
+			if rows then current.characters = rows end
 			sendList(ply)
 
 			hook.Run("SCPF.CharacterDeleted", ply, payload.id)
@@ -463,6 +535,7 @@ end
 function Character.Refresh(ply)
 	if not IsValid(ply) then return end
 	local current = session(ply)
-	current.characters = P.ListCharacters(current.account) or {}
+	local rows = P.ListCharacters(current.account)
+	if rows then current.characters = rows end
 	sendList(ply)
 end

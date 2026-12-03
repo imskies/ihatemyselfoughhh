@@ -43,6 +43,10 @@ One row per character slot. `data` is a JSON blob owned by the character module.
 | `created` | INTEGER NOT NULL DEFAULT 0 | Unix seconds |
 | `updated` | INTEGER NOT NULL DEFAULT 0 | Unix seconds |
 
+`currency` inside `data` is written only by `SCPF.Economy.Apply`. When the DarkRP wallet backend is
+active the field stays 0 and the wallet is authoritative; the framework never keeps two live balances
+for one account.
+
 Constraints: `UNIQUE(steamid64, slot)`, index `<prefix>characters_steam` on `steamid64`.
 The unique constraint is the slot rule: two creates for the same slot must fail at the database, not
 just in Lua, so a race cannot produce two characters in one slot.
@@ -68,12 +72,25 @@ Append-only record of privileged actions. No update or delete path in normal ope
 | `id` | INTEGER PRIMARY KEY | ordering |
 | `ts` | INTEGER NOT NULL | Unix seconds |
 | `actor` | TEXT NOT NULL | SteamID64 or `console` |
-| `action` | TEXT NOT NULL | e.g. `alert.set`, `containment.breach`, `grant.add` |
+| `action` | TEXT NOT NULL | e.g. `alert.set`, `containment.breach`, `grant.add`, `economy.credit` |
 | `target` | TEXT NOT NULL DEFAULT '' | SteamID64, SCP id, role id |
 | `detail` | TEXT NOT NULL DEFAULT '' | short reason/context, length-capped |
 
 Retention: `scpf.persistence.audit_retention_days` (default 30, `0` = keep forever). Pruning runs at
 boot, not on a timer, so a long-running server does not accumulate an unbounded table between restarts.
+
+## Column types at the driver boundary
+
+`sql.Query` does not preserve column types. It returns **every** value as a string -- INTEGER columns
+included (`"7"`, not `7`) -- a SQL NULL as the string `"NULL"`, `nil` for an empty result set and
+`false` on error. The SQLite driver converts all of that at the boundary, in `query()` and the read
+functions: the numeric columns above come back as Lua numbers, and the three return shapes become
+rows-or-error.
+
+Gameplay code therefore only ever sees typed values. This is not cosmetic: in Lua, a slot read as
+`"1"` never equals the `1` the client sends, which is exactly how every stored character became
+unselectable; and an expiry read as a string cannot be compared with `os.time()`, which made a stored
+grant throw. If you add a read function to the driver, normalise its numeric columns the same way.
 
 ## Why there is no prepared statement
 

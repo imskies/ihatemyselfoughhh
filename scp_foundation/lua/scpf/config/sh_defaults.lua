@@ -124,6 +124,14 @@ Config.DefineAll({
 		clientVisible = true, category = "HUD", description = "Primary HUD accent colour." },
 
 	------------------------------------------------------------------
+	-- Economy
+	------------------------------------------------------------------
+	{ id = "scpf.economy.backend", type = "enum", default = "auto",
+		values = { "auto", "character", "darkrp" }, requiresRestart = true,
+		category = "Economy",
+		description = "Where balances live. auto uses DarkRP money when it is installed." },
+
+	------------------------------------------------------------------
 	-- Facility
 	------------------------------------------------------------------
 	{ id = "scpf.facility.default_alert", type = "enum", default = "green",

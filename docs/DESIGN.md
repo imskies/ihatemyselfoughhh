@@ -226,7 +226,10 @@ contained --Breach(id, actor, reason)--> breached --Recontain(...)--> contained
 
 - `roles/sv_adapter_darkrp.lua` registers a DarkRP job backend and is only consulted when
   `scpf.roles.backend` resolves to `darkrp`.
-- The core never indexes `DarkRP`, `RPExtraTeams`, `ULX` or `SAM` directly.
+- `economy/sv_backend_darkrp.lua` registers a DarkRP wallet backend, consulted only when
+  `scpf.economy.backend` resolves to `darkrp`.
+- The core only probes for `DarkRP`, `ULX`, `ServerGuard`, `FAdmin` and `SAM` as globals in
+  `core/sh_integrations.lua`; no gameplay module indexes them.
 
 A missing optional addon returns `nil`; callers check and degrade. There is no "hard dependency on an
 undocumented global".
@@ -237,7 +240,7 @@ undocumented global".
 |---|---|
 | a module fails to include | its dependants are skipped; everything else boots; `scpf_status` names it |
 | SQLite unavailable | one error log, memory driver, `status = degraded`; server keeps running |
-| DarkRP absent | native team backend; adapter not registered |
+| DarkRP absent | native team backend and character-blob balance; DarkRP adapters not used |
 | permission resolver absent | deny by default |
 | client sends malformed payload | rejected before the handler, violation counted, no state change |
 | a handler throws | `pcall` boundary logs and returns; no partial broadcast |
@@ -249,7 +252,7 @@ Evidence for each row is in `docs/recon/atlas-risk-register.md` (paths only; no 
 
 | Risk found in the old framework | Rule in the new one |
 |---|---|
-| `atlas_department/.../sv_deptmoneysys.lua:322-324` credits before the balance check | no module mutates balances directly; a single economy path will check-then-write and audit |
+| `atlas_department/.../sv_deptmoneysys.lua:322-324` credits before the balance check | no module mutates balances directly; `SCPF.Economy.Apply` checks, writes once and audits, and a refused change writes nothing |
 | `atlas_department/...:356` unbounded `net.ReadInt(32)` | every numeric net field declares `min`/`max`/`int` |
 | `atlas_inventory/.../sv_inventory.lua:395-419` raw client item ids | opaque ids resolved against the server's own table; ownership re-checked |
 | `atlas_character/.../sv_character.lua:53-64` client-picked team/model | client may only name a role id; `Roles.CanJoin` decides; model comes from the role definition |
@@ -261,6 +264,6 @@ Evidence for each row is in `docs/recon/atlas-risk-register.md` (paths only; no 
 | `atlas_core/.../sv_errordetection.lua:1-7` patches `sql`'s metatable | engine libraries are never modified; the persistence layer handles errors |
 | `atlas_hud/.../sv_scprphud.lua:21-33` unbounded NW strings | bounded text fields; targeted net messages, not NW vars |
 | 60 `sql.Query` sites using `..` | SQL exists in one driver file with typed values and one escaper |
-| `atlas_department`, `atlas_inventory`, `_levelsys` all write money | one owner per concern (economy deferred until it can be the only owner) |
+| `atlas_department`, `atlas_inventory`, `_levelsys` all write money | one owner per concern: `SCPF.Economy.Apply` is the only balance writer |
 | 19 addon dirs with no `autorun` entry | every module is in the manifest; orphan files fail the boot report |
 | `atlas_character/sh_char_load.lua:1` `CHARACTER = {}` resets state | loader is idempotent and records state; no module resets a namespace on re-include |

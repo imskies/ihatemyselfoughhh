@@ -61,6 +61,13 @@ end
 --- @param characters table array of { id, slot, name, job }
 --- @param activeSlot number|nil
 function Menu.SetCharacters(characters, activeSlot)
+	-- The server owns the slot limit; the menu renders however many it was told
+	-- about, not the hard-coded default.
+	if SCPF.Character and SCPF.Character.GetClientMaxSlots then
+		local slots = tonumber(SCPF.Character.GetClientMaxSlots())
+		if slots and slots >= 1 then Menu.MaxSlots = math.floor(slots) end
+	end
+
 	Menu.Characters = type(characters) == "table" and characters or {}
 	Menu.ActiveSlot = activeSlot
 	if Menu.Frame and IsValid(Menu.Frame) then Menu.Rebuild() end
@@ -68,12 +75,14 @@ end
 
 --- Pulls the cached list out of the character client module. The menu never
 --- requests or decodes the list itself; it renders what character.client holds.
+--- @return boolean true when the frame was rebuilt from cached data
 function Menu.RefreshFromCharacter()
 	local character = SCPF.Character
-	if not character or not character.GetClientCharacters then return end
+	if not character or not character.GetClientCharacters then return false end
 
 	local active = character.GetClientActive and character.GetClientActive()
 	Menu.SetCharacters(character.GetClientCharacters() or {}, active and active.slot or nil)
+	return true
 end
 
 hook.Add("SCPF.CharacterListUpdated", "SCPF.Menu.CharacterListUpdated", function(characters)
@@ -82,8 +91,14 @@ hook.Add("SCPF.CharacterListUpdated", "SCPF.Menu.CharacterListUpdated", function
 	Menu.SetCharacters(characters or {}, active and active.slot or nil)
 end)
 
-hook.Add("SCPF.CharacterActiveUpdated", "SCPF.Menu.CharacterActive", function()
+hook.Add("SCPF.CharacterActiveUpdated", "SCPF.Menu.CharacterActive", function(active)
 	Menu.RefreshFromCharacter()
+	-- Selecting a character closes the terminal on the client while the server
+	-- applies the role. Without this the player is left in the world with no hint
+	-- that the next step is a chat command.
+	if active and not (Menu.Frame and IsValid(Menu.Frame)) then
+		reply("Character loaded. Type scpf_menu to reopen the terminal.")
+	end
 end)
 
 -- Nothing else opens the menu, so without this a player who joins with no
@@ -154,6 +169,11 @@ local function buildJobTab(panel, ply)
 
 	local currentDepartment = nil
 
+	-- Read once: a role cannot be applied before a character owns it, and asking
+	-- per role (17 times) was needless work on every menu build.
+	local character = SCPF.Character
+	local hasCharacter = not (character and character.GetClientActive) or character.GetClientActive() ~= nil
+
 	local roles = {}
 	if SCPF.Roles and SCPF.Roles.GetAll then
 		roles = SCPF.Roles.GetAll() or {}
@@ -181,7 +201,14 @@ local function buildJobTab(panel, ply)
 			header:SetTall(20)
 		end
 
-		local allowed, reason = roleAvailability(ply, role)
+		local allowed, reason
+		if hasCharacter then
+			allowed, reason = roleAvailability(ply, role)
+		else
+			-- Without this the auto-opened menu lets a new player click a role,
+			-- closes itself, and the server has to refuse: the first-run dead end.
+			allowed, reason = false, "Create or select a character first"
+		end
 		local limit = tonumber(role.limit) or 0
 
 		local button = vgui.Create("DButton", scroll)
@@ -348,8 +375,17 @@ function Menu.Rebuild()
 	buildJobTab(jobs, ply)
 	buildCharacterTab(characters, ply)
 
-	tabs:AddSheet("Roles", jobs, "icon16/group.png")
-	tabs:AddSheet("Character", characters, "icon16/user.png")
+	-- A player without a character can do nothing on the Roles tab, so show the
+	-- Character tab first until they have one.
+	local character = SCPF.Character
+	local active = character and character.GetClientActive and character.GetClientActive()
+	local sheets = {
+		active and { "Roles", jobs, "icon16/group.png" } or { "Character", characters, "icon16/user.png" },
+		active and { "Character", characters, "icon16/user.png" } or { "Roles", jobs, "icon16/group.png" },
+	}
+	for i = 1, #sheets do
+		tabs:AddSheet(sheets[i][1], sheets[i][2], sheets[i][3])
+	end
 end
 
 --- @param tab string|nil "roles" or "characters"
@@ -378,9 +414,12 @@ function Menu.Open(tab)
 	content.Paint = nil
 	frame.Content = content
 
-	Menu.RefreshFromCharacter()
+	-- RefreshFromCharacter calls SetCharacters, which rebuilds the frame. An
+	-- explicit Rebuild here used to build the same 17 roles twice on every open;
+	-- the list response then rebuilds once more with the real data. The fallback
+	-- keeps the frame from opening blank if the character client is absent.
+	if not Menu.RefreshFromCharacter() then Menu.Rebuild() end
 	if SCPF.Character and SCPF.Character.RequestList then SCPF.Character.RequestList() end
-	Menu.Rebuild()
 
 	if tab == "characters" then
 		-- The property sheet keeps its own tab state; this only documents intent.
@@ -402,6 +441,12 @@ end
 
 concommand.Add("scpf_menu", function() Menu.Toggle() end)
 concommand.Add("scpf_roles", function() Menu.Open("roles") end)
+
+-- A grant can arrive while the menu is open (the server rebuilds the mirror).
+-- Re-render so the newly allowed roles stop looking locked.
+hook.Add("SCPF.Permissions.Changed", "SCPF.Menu.PermissionsChanged", function()
+	if Menu.Frame and IsValid(Menu.Frame) then Menu.Rebuild() end
+end)
 
 hook.Add("OnScreenSizeChanged", "SCPF.Menu.Resize", function()
 	if Menu.Frame and IsValid(Menu.Frame) then Menu.Frame:Center() end

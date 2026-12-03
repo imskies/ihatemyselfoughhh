@@ -18,7 +18,7 @@
 _G.SCPF = _G.SCPF or {}
 
 SCPF.Root = SCPF.Root or "scpf"
-SCPF.Version = SCPF.Version or "1.0.0"
+SCPF.Version = SCPF.Version or "1.0.1"
 SCPF.Loaded = SCPF.Loaded or {}
 SCPF.Failures = SCPF.Failures or {}
 

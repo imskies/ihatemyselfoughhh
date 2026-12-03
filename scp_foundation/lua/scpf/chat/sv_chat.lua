@@ -97,29 +97,8 @@ local function allRecords()
 end
 
 --------------------------------------------------------------------------
--- Delivery
+-- Public API used by PlayerSay
 --------------------------------------------------------------------------
-
---------------------------------------------------------------------------
--- Public API used by PlayerSay and by staff announcements
---------------------------------------------------------------------------
-
---- Sends a pre-built line to a channel's audience. Used by `scpf_alert` and
---- future facility announcements, so they follow the same audience rules.
---- @param channelId string
---- @param line table
---- @return number recipients
-function Routing.Broadcast(channelId, line)
-	local channel = Chat.Channels[channelId]
-	if not channel or not SCPF.Net then return 0 end
-
-	local recipients = Chat.FilterAudience(channelId, {
-		pos = line.pos or { 0, 0, 0 },
-		department = nil,
-	}, allRecords())
-
-	return deliver(channel, nil, line, recipients)
-end
 
 --- Core entry point. Returns "" when the line was handled (suppressing the
 --- default chat), nil when another addon should deal with it.

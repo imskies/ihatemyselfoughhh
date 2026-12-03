@@ -22,3 +22,7 @@ __pycache__/
 
 # Local test scratch
 tests/tmp/
+launcher/test-runs/
+
+# Distribution archive built on demand (never commit it)
+*.zip

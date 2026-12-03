@@ -60,8 +60,11 @@ local function configColour(key, fallback)
 	local value
 	if SCPF.Config and SCPF.Config.Get then value = SCPF.Config.Get(key) end
 	local out = fallback
-	if type(value) == "table" and value[1] and value[2] and value[3] then
-		out = { value[1], value[2], value[3] }
+	if type(value) == "table" then
+		-- Config colours are {r,g,b,a}; older callers and the fallback use an
+		-- array. Accept both rather than silently ignoring the configured accent.
+		local r, g, b = value.r or value[1], value.g or value[2], value.b or value[3]
+		if r and g and b then out = { r, g, b } end
 	end
 	HUD.ColourCache[key] = out
 	return out

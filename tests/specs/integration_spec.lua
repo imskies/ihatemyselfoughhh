@@ -86,9 +86,84 @@ case("character: select applies the default role and spawns the player", functio
 	a.equal(ply:Team(), S.Roles.TeamIndex["dclass"], "player was not moved to the role team")
 	a.equal(ply:GetNWString("SCPF.Name"), "A. Reyes", "character name was not replicated")
 
+	local active = world.realms.CLIENT.SCPF.Character.GetClientActive()
+	a.truthy(active, "the client did not receive its active character")
+	a.equal(active.slot, 1, "the active character arrived without its slot")
+
 	world:Raise("PlayerSpawn", ply)
 	a.equal(ply:GetModel(), S.Roles.Get("dclass").model, "role model was not applied")
 	a.equal(ply:Health(), S.Roles.Get("dclass").health, "role health was not applied")
+	a.falsy(S.Roles.LastChange[ply], "a character load must not arm the role-change cooldown")
+end)
+
+case("character: a slot that arrives as a string still selects", function()
+	local client = world.realms.CLIENT.SCPF
+	world:Advance(10) -- clear the create rate limit used by the name-rejection case
+	client.Net.Send("scpf.char.create", nil, { slot = 2, name = "B. Reyes" })
+	world:Advance(0.5)
+
+	local characters = S.Character.GetCharacters(ply)
+	a.equal(#characters, 2, "second character was not created")
+
+	-- sql.Query returns every column as a string, so the driver's normalisation
+	-- is the first line of defence and this comparison is the second. A stored
+	-- slot of "2" must still match the number 2 the client sends.
+	characters[2].slot = "2"
+
+	world:Advance(5) -- clear the select cooldown
+	client.Net.Send("scpf.char.select", nil, { slot = 2 })
+	world:Advance(1)
+
+	local active = S.Character.GetActive(ply)
+	a.truthy(active, "a string slot stopped the select")
+	a.equal(active.name, "B. Reyes")
+	a.equal(active.slot, 2, "the active slot was not normalised")
+	a.falsy(S.Roles.LastChange[ply], "the second character load armed the cooldown")
+end)
+
+local armedCooldown
+
+case("role: a change straight after Play is accepted and arms the cooldown", function()
+	-- The checklist's next step after Play is picking a role, so that click must
+	-- not land inside a cooldown the character load started.
+	local client = world.realms.CLIENT.SCPF
+	client.Net.Send("scpf.roles.change", nil, { role = "security_cadet" })
+	world:Advance(0.2)
+
+	a.equal(S.Roles.GetPlayerRole(ply), "security_cadet", "a role change straight after Play was refused")
+	armedCooldown = S.Roles.LastChange[ply]
+	a.truthy(armedCooldown, "a manual role change must arm the cooldown")
+end)
+
+case("character: playing again keeps the chosen role and the cooldown", function()
+	world:Advance(4)
+	world.realms.CLIENT.SCPF.Net.Send("scpf.char.select", nil, { slot = 2 })
+	world:Advance(0.5)
+
+	a.equal(S.Roles.GetPlayerRole(ply), "security_cadet", "Play reverted the role from a stale blob")
+	a.equal(S.Roles.LastChange[ply], armedCooldown, "Play cleared the role-change cooldown")
+	a.falsy(S.Roles.Apply(ply, "dclass"), "a second role change inside the cooldown was allowed")
+end)
+
+case("character: a job that is no longer joinable falls back instead of blocking the load", function()
+	-- The seat can be taken or the grant revoked while the character is away.
+	-- The load must still succeed, on the default job, or the player is stuck
+	-- outside the world with the same "select a character" wall.
+	local realApply = S.Roles.Apply
+	S.Roles.Apply = function(target, role, opts)
+		if role == "security_cadet" then return false, "Security Cadet is full" end
+		return realApply(target, role, opts)
+	end
+
+	world:Advance(5)
+	world.realms.CLIENT.SCPF.Net.Send("scpf.char.select", nil, { slot = 2 })
+	world:Advance(0.5)
+	S.Roles.Apply = realApply
+
+	local active = S.Character.GetActive(ply)
+	a.truthy(active, "a taken job blocked the whole character load")
+	a.equal(active.job, "dclass", "the load did not fall back to the default job")
+	a.equal(S.Roles.GetPlayerRole(ply), "dclass")
 end)
 
 case("permissions: client mirror is populated but not authoritative", function()
@@ -210,6 +285,21 @@ case("containment: only an SCP can use the player escape verb", function()
 	local refused, why = harness.Command(world, "scpf_scp_escape", ply, {})
 	a.falsy(refused, "a D-Class escaped containment")
 	a.truthy(tostring(why):find("not an SCP", 1, true) ~= nil, "wrong refusal: " .. tostring(why))
+end)
+
+case("permissions: a stored grant is loaded when the account joins", function()
+	local steam = "76561198000000031"
+	a.truthy(S.Permissions.Grant(steam, "scpf.roles.mtf_unit", 0, "test"),
+		"the grant was not stored")
+
+	local joiner = world:AddPlayer(steam, "Grantee")
+	world:Raise("PlayerInitialSpawn", joiner)
+	world:Advance(0.5)
+
+	a.truthy(S.Permissions.Has(joiner, "scpf.roles.mtf_unit"),
+		"a stored grant was not loaded on join")
+
+	world:Raise("PlayerDisconnected", joiner)
 end)
 
 case("disconnect: role, session and rate-limit state are cleared", function()

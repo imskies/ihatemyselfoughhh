@@ -4,9 +4,13 @@
     Defaults live in code; operator changes live in `data/scpf/config.json`.
     That file is JSON, not Lua, so loading it can never execute code.
 
-    Load order: InitPostEntity, after every config definition exists. A failed
-    read, bad JSON or one invalid value never blocks boot -- the error is logged,
-    the bad key keeps its default and the server starts.
+    Load order: at file scope, after `config.defaults` and before every consumer
+    that resolves a boot-time setting (persistence driver/prefix, role backend,
+    team base). Loading it on `InitPostEntity` was too late: those modules have
+    already read their config by then, so a file override silently did nothing.
+
+    A failed read, bad JSON or one invalid value never blocks boot -- the error is
+    logged, the bad key keeps its default and the server starts.
 -----------------------------------------------------------------------------]]
 
 if SCPF and SCPF.Config.Store then return end
@@ -215,9 +219,7 @@ SCPF.Commands.Register("scpf_config_save", {
 -- containment together). Registering it here as well silently replaced that
 -- command; duplicates are rejected by SCPF.Commands and logged at boot.
 
-hook.Add("InitPostEntity", "SCPF.Config.Store.Load", function()
-	Store.Load()
-end)
+Store.Load()
 
 hook.Add("ShutDown", "SCPF.Config.Store.Save", function()
 	if Store.Loaded then Store.Save() end

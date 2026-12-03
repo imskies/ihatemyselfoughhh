@@ -252,6 +252,14 @@ function Perms.LoadGrants(ply)
 	return Perms.SetGrants(steamid64, rows)
 end
 
+-- A grant is written once and has to survive a restart. Load the stored rows
+-- when the account joins; before this hook existed, `LoadGrants` was defined but
+-- never called, so a saved whitelist grant silently stopped working after the
+-- first restart.
+hook.Add("PlayerInitialSpawn", "SCPF.Permissions.LoadGrants", function(ply)
+	if IsValid(ply) then Perms.LoadGrants(ply) end
+end)
+
 --- @return table array of effective grants for a player, sorted
 function Perms.GetEffective(ply)
 	local out = {}
@@ -268,7 +276,7 @@ hook.Add("PlayerChangedTeam", "SCPF.Permissions.InvalidateTeam", function(ply)
 	Perms.Invalidate(ply)
 end)
 
-	hook.Add("PlayerDisconnected", "SCPF.Permissions.Cleanup", function(ply)
+hook.Add("PlayerDisconnected", "SCPF.Permissions.Cleanup", function(ply)
 	Perms.Cache[ply] = nil
 end)
 
