@@ -22,6 +22,7 @@ if SCPF and SCPF.Modules then return end
 
 _G.SCPF = _G.SCPF or {}
 SCPF.Root = SCPF.Root or "scpf"
+-- Fallback for a standalone load: keep in sync with lua/autorun/scpf.lua.
 SCPF.Version = SCPF.Version or "1.0.1"
 SCPF.Loaded = SCPF.Loaded or {}
 SCPF.Failures = SCPF.Failures or {}

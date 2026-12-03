@@ -741,8 +741,8 @@ CHECKLIST: Tuple[Tuple[str, Tuple[Dict[str, str], ...]], ...] = (
                 "steps": "Start the server, then read the server console and the client "
                 "console after joining.",
                 "expect": "[SCPF][boot] server 1.0.1: 32 loaded, 0 failed, 0 skipped, "
-                "0 other-realm; a client line with 21 loaded, 0 failed. Neither line "
-                "says 'running DEGRADED'.",
+                "6 other-realm; a client line with 21 loaded, 0 failed, "
+                "17 other-realm. Neither line says 'running DEGRADED'.",
             },
             {
                 "id": "A6",
