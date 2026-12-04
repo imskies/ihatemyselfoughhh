@@ -20,9 +20,53 @@ _G.SCPF = _G.SCPF or {}
 local Character = {}
 SCPF.Character = Character
 
-Character.DataVersion = 1
+Character.DataVersion = 2
 Character.MaxPayloadBytes = 8192
 Character.MaxSlot = 8
+Character.MaxDescription = 240
+Character.MaxBodygroups = 16
+Character.MaxBodygroupValue = 31
+Character.MinHeight = 0.9
+Character.MaxHeight = 1.1
+
+--[[ Appearance options offered by the advanced character creator. The server
+     validates against this same list, so a client cannot ask to become a
+     prop, an NPC or a model that is not installed on every client. An empty
+     model means "use the role's model". ]]
+Character.Models = {
+	{ id = "", label = "Department uniform" },
+	{ id = "models/player/group01/male_01.mdl", label = "Citizen male 01" },
+	{ id = "models/player/group01/male_02.mdl", label = "Citizen male 02" },
+	{ id = "models/player/group01/male_03.mdl", label = "Citizen male 03" },
+	{ id = "models/player/group01/male_04.mdl", label = "Citizen male 04" },
+	{ id = "models/player/group01/male_05.mdl", label = "Citizen male 05" },
+	{ id = "models/player/group01/male_06.mdl", label = "Citizen male 06" },
+	{ id = "models/player/group01/male_07.mdl", label = "Citizen male 07" },
+	{ id = "models/player/group01/female_01.mdl", label = "Citizen female 01" },
+	{ id = "models/player/group01/female_02.mdl", label = "Citizen female 02" },
+	{ id = "models/player/group01/female_03.mdl", label = "Citizen female 03" },
+	{ id = "models/player/group01/female_04.mdl", label = "Citizen female 04" },
+	{ id = "models/player/group01/female_05.mdl", label = "Citizen female 05" },
+	{ id = "models/player/group01/female_06.mdl", label = "Citizen female 06" },
+	{ id = "models/player/group01/female_07.mdl", label = "Citizen female 07" },
+	{ id = "models/player/police.mdl", label = "Police officer" },
+	{ id = "models/player/police_female.mdl", label = "Police officer (female)" },
+	{ id = "models/player/barney.mdl", label = "Barney" },
+	{ id = "models/player/alyx.mdl", label = "Alyx" },
+	{ id = "models/player/mossman.mdl", label = "Dr. Mossman" },
+	{ id = "models/player/breen.mdl", label = "Dr. Breen" },
+	{ id = "models/player/eli.mdl", label = "Dr. Vance" },
+	{ id = "models/player/kleiner.mdl", label = "Dr. Kleiner" },
+	{ id = "models/player/combine_soldier.mdl", label = "Combine soldier" },
+	{ id = "models/player/combine_elite.mdl", label = "Combine elite" },
+}
+
+local MODEL_SET = {}
+for i = 1, #Character.Models do
+	MODEL_SET[Character.Models[i].id] = true
+end
+Character.ModelSet = MODEL_SET
+Character.MaxSkin = 32
 
 -- This module is listed before `core.config` in the manifest (it has no
 -- dependency on it), so `GetOr` must be looked up at call time, not bound here.
@@ -66,12 +110,136 @@ function Character.GetDisplayName(name)
 end
 
 --------------------------------------------------------------------------
+-- Appearance
+--------------------------------------------------------------------------
+
+--- Normalises an appearance table. Returns nil plus a reason when the request
+--- is not one the server would allow; an absent table is a valid default so a
+--- pre-1.1 character still loads.
+--- @param appearance any
+--- @return table|nil clean, string|nil err
+function Character.ValidateAppearance(appearance)
+	if appearance == nil then
+		return { model = "", skin = 0, description = "", bodygroups = {}, height = 1 }, nil
+	end
+	if type(appearance) ~= "table" then
+		return nil, "appearance must be a table"
+	end
+
+	local model = appearance.model
+	if model == nil then model = "" end
+	if type(model) ~= "string" or #model > 96 then
+		return nil, "appearance model is invalid"
+	end
+	if model ~= "" and not Character.ModelSet[model] then
+		return nil, "that model is not available"
+	end
+
+	local skin = tonumber(appearance.skin) or 0
+	if skin % 1 ~= 0 or skin < 0 or skin > Character.MaxSkin then
+		return nil, "appearance skin is out of range"
+	end
+
+	local bodygroups = {}
+	if appearance.bodygroups ~= nil then
+		if type(appearance.bodygroups) ~= "table" then
+			return nil, "appearance bodygroups must be a table"
+		end
+		local count = 0
+		for group, value in pairs(appearance.bodygroups) do
+			local groupIndex = tonumber(group)
+			local groupValue = tonumber(value)
+			if not groupIndex or groupIndex % 1 ~= 0 or groupIndex < 0 or groupIndex >= Character.MaxBodygroups then
+				return nil, "bodygroup index is out of range"
+			end
+			if not groupValue or groupValue % 1 ~= 0 or groupValue < 0 or groupValue > Character.MaxBodygroupValue then
+				return nil, "bodygroup value is out of range"
+			end
+			count = count + 1
+			if count > Character.MaxBodygroups then return nil, "too many bodygroups" end
+			bodygroups[tostring(groupIndex)] = groupValue
+		end
+	end
+
+	local height = tonumber(appearance.height) or 1
+	if height < Character.MinHeight or height > Character.MaxHeight then
+		return nil, ("height must be %.2f..%.2f"):format(Character.MinHeight, Character.MaxHeight)
+	end
+	height = math.floor(height * 100 + 0.5) / 100
+
+	local description = appearance.description
+	if description == nil then description = "" end
+	if type(description) ~= "string" then
+		return nil, "appearance description must be text"
+	end
+	if description:find("[<>]") then
+		return nil, "description cannot contain markup"
+	end
+	local cleanDescription = SCPF.Util.SanitizeString(description, Character.MaxDescription * 2 + 16)
+	cleanDescription = cleanDescription:gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
+	if #cleanDescription > Character.MaxDescription then
+		return nil, ("description must be at most %d characters"):format(Character.MaxDescription)
+	end
+
+	return {
+		model = model,
+		skin = skin,
+		description = cleanDescription,
+		bodygroups = bodygroups,
+		height = height,
+	}, nil
+end
+
+--- Display model for a character: its own model, else the role's model.
+--- @param appearance table|nil
+--- @param role table|nil
+--- @return string
+function Character.ResolveModel(appearance, role)
+	local model = appearance and appearance.model or ""
+	if model ~= "" then return model end
+	return role and role.model or ""
+end
+
+--- "0:1,3:2" -> { ["0"] = 1, ["3"] = 2 }. Used by the UI and the net field.
+--- @param text any
+--- @return table
+function Character.ParseBodygroups(text)
+	local out = {}
+	for group, value in tostring(text or ""):gmatch("(%d+)%s*:%s*(%d+)") do
+		local index = tonumber(group)
+		local choice = tonumber(value)
+		if index and choice and index >= 0 and index < Character.MaxBodygroups
+			and choice >= 0 and choice <= Character.MaxBodygroupValue then
+			out[tostring(index)] = choice
+		end
+	end
+	return out
+end
+
+--- @param bodygroups table|nil
+--- @return string
+function Character.FormatBodygroups(bodygroups)
+	if type(bodygroups) ~= "table" then return "" end
+	local parts = {}
+	for group, value in pairs(bodygroups) do
+		parts[#parts + 1] = tostring(group) .. ":" .. tostring(value)
+	end
+	table.sort(parts)
+	return table.concat(parts, ",")
+end
+
+--------------------------------------------------------------------------
 -- Data shape
 --------------------------------------------------------------------------
 
 --- @param roleId string
+--- @param appearance table|nil
 --- @return table
-function Character.NewData(roleId)
+function Character.NewData(roleId, appearance)
+	local cleanAppearance = Character.ValidateAppearance(appearance)
+	if not cleanAppearance then
+		cleanAppearance = { model = "", skin = 0, description = "", bodygroups = {}, height = 1 }
+	end
 	return {
 		v = Character.DataVersion,
 		job = tostring(roleId or "dclass"),
@@ -79,6 +247,7 @@ function Character.NewData(roleId)
 		currency = 0,
 		flags = {},
 		inventory = {},
+		appearance = cleanAppearance,
 		created = SCPF.Util.UnixTime(),
 	}
 end
@@ -126,6 +295,9 @@ function Character.ValidateData(data)
 		end
 	end
 
+	local appearance, appearanceErr = Character.ValidateAppearance(data.appearance)
+	if not appearance then return false, nil, appearanceErr end
+
 	return true, {
 		v = Character.DataVersion,
 		job = job,
@@ -133,6 +305,7 @@ function Character.ValidateData(data)
 		currency = currency,
 		flags = cleanFlags,
 		inventory = cleanInventory,
+		appearance = appearance,
 		created = tonumber(data.created) or SCPF.Util.UnixTime(),
 	}, nil
 end

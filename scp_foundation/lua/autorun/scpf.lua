@@ -19,7 +19,7 @@ _G.SCPF = _G.SCPF or {}
 
 SCPF.Root = SCPF.Root or "scpf"
 -- Addon version: bump this and the fallback in core/sh_modules.lua together.
-SCPF.Version = SCPF.Version or "1.0.1"
+SCPF.Version = SCPF.Version or "1.1.0"
 SCPF.Loaded = SCPF.Loaded or {}
 SCPF.Failures = SCPF.Failures or {}
 

@@ -45,16 +45,17 @@ function Roles.CreateTeams()
 	if type(base) ~= "number" or base < 100 then base = DEFAULT_TEAM_BASE end
 
 	local created = 0
-	local offset = 0
+	local nextIndex = base
 
 	for _, role in ipairs(Roles.GetAll()) do
-		local index = base + offset
-		offset = offset + 1
-
-		-- Reuse an existing assignment so a reload does not leak teams.
-		local existing = Roles.TeamIndex[role.id]
-		if existing then
-			index = existing
+		-- Reuse an existing assignment so a reload does not leak teams. A new
+		-- role must take the next free index: a sorted insert (a custom job) can
+		-- otherwise land on an index an existing role already owns.
+		local index = Roles.TeamIndex[role.id]
+		if not index then
+			while Roles.TeamToRole[nextIndex] do nextIndex = nextIndex + 1 end
+			index = nextIndex
+			nextIndex = nextIndex + 1
 		end
 
 		local colour = Color(role.colour[1], role.colour[2], role.colour[3])

@@ -106,9 +106,28 @@ end
 --- @param text string
 --- @return string|nil
 function Routing.HandleSay(ply, text)
-	if not Routing.Enabled then return nil end
 	if not IsValid(ply) or not ply:IsPlayer() then return nil end
 	if type(text) ~= "string" or text == "" then return nil end
+
+	-- `!` is not a chat channel. Commands are handled before the channel path
+	-- (and even when channel routing is disabled), and the line is suppressed
+	-- so `!report` never reaches the room as in-character speech. Without a
+	-- command module the line falls through unchanged.
+	if text:sub(1, 1) == "!" then
+		local commands = SCPF.ChatCommands
+		if commands and commands.Handle and commands.Handle(ply, text) then return "" end
+		return nil
+	end
+
+	-- Moderation owns the mute state; chat only asks. This runs after `!` so a
+	-- muted player can still file a report through the command path, and before
+	-- the Enabled switch so disabling custom routing is not a mute bypass.
+	if hook.Run("SCPF.PlayerMuted", ply) then
+		SCPF.Net.Send("scpf.chat.notice", ply, { text = "You are muted and cannot use chat." })
+		return ""
+	end
+
+	if not Routing.Enabled then return nil end
 
 	-- A leading '/' that we do not own must fall through to DarkRP/SAM/other.
 	local channelId, body, resolveErr = Chat.ResolveChannel(text)

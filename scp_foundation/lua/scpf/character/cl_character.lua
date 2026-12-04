@@ -48,11 +48,42 @@ end
 
 --- @param slot number
 --- @param name string
-function Character.Create(slot, name)
+--- @param appearance table|nil { model, skin, description }
+function Character.Create(slot, name, appearance)
 	if type(slot) ~= "number" or slot % 1 ~= 0 or slot < 1 then return end
 	if type(name) ~= "string" then return end
 	if not SCPF.Net then return end
-	SCPF.Net.Send("scpf.char.create", nil, { slot = slot, name = name })
+	appearance = appearance or {}
+	SCPF.Net.Send("scpf.char.create", nil, {
+		slot = slot,
+		name = name,
+		model = appearance.model or "",
+		skin = tonumber(appearance.skin) or 0,
+		description = appearance.description or "",
+		bodygroups = Character.FormatBodygroups(appearance.bodygroups),
+		height = tonumber(appearance.height) or 1,
+	})
+end
+
+--- Saves the appearance of a character slot. The server re-validates the model
+--- against its allowlist; this is a request, not an instruction.
+--- @param slot number|nil nil edits the active character
+--- @param appearance table { model, skin, description }
+function Character.SetAppearance(slot, appearance)
+	if type(appearance) ~= "table" then return end
+	if slot ~= nil then
+		slot = tonumber(slot)
+		if type(slot) ~= "number" or slot % 1 ~= 0 or slot < 1 then return end
+	end
+	if not SCPF.Net then return end
+	SCPF.Net.Send("scpf.char.appearance", nil, {
+		slot = slot,
+		model = appearance.model or "",
+		skin = tonumber(appearance.skin) or 0,
+		description = appearance.description or "",
+		bodygroups = Character.FormatBodygroups(appearance.bodygroups),
+		height = tonumber(appearance.height) or 1,
+	})
 end
 
 --- @param id number
@@ -89,10 +120,24 @@ if SCPF.Net then
 			name = { type = "string", maxLen = 64 },
 			job = { type = "string", maxLen = 48 },
 			slot = { type = "number", int = true, min = 0, max = Character.MaxSlot or 8 },
+			model = { type = "string", maxLen = 96 },
+			skin = { type = "number", int = true, min = 0, max = Character.MaxSkin },
+			description = { type = "string", maxLen = Character.MaxDescription },
+			bodygroups = { type = "string", maxLen = 128 },
+			height = { type = "number", min = Character.MinHeight, max = Character.MaxHeight },
 		},
 		onReceive = function(payload)
 			if payload.active then
-				Character.ClientActive = { name = payload.name, job = payload.job, slot = payload.slot }
+				Character.ClientActive = {
+					name = payload.name,
+					job = payload.job,
+					slot = payload.slot,
+					model = payload.model or "",
+					skin = payload.skin or 0,
+					description = payload.description or "",
+					bodygroups = Character.ParseBodygroups(payload.bodygroups),
+					height = payload.height or 1,
+				}
 			else
 				Character.ClientActive = nil
 			end

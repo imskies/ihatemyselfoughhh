@@ -59,11 +59,22 @@ local function encodeList(characters)
 		local row = characters[i]
 		-- The wire schema requires numbers, and the menu/delete paths compare
 		-- them, so a driver that hands back a numeric string is normalised here.
+		local appearance = { model = "", skin = 0, description = "" }
+		if row.data then
+			local data = Character.Deserialize(row.data)
+			if data and data.appearance then appearance = data.appearance end
+		end
 		out[i] = {
 			id = tonumber(row.id) or 0,
 			slot = tonumber(row.slot) or 0,
 			name = row.name,
 			job = row.job,
+			model = appearance.model or "",
+			skin = tonumber(appearance.skin) or 0,
+			description = appearance.description or "",
+			bodygroups = appearance.bodygroups or {},
+			height = tonumber(appearance.height) or 1,
+			updated = tonumber(row.updated) or 0,
 		}
 	end
 	if type(util) == "table" and type(util.TableToJSON) == "function" then
@@ -90,6 +101,7 @@ end
 local function sendActive(ply)
 	if not SCPF.Net then return end
 	local active = Character.GetActive(ply)
+	local appearance = active and active.data and active.data.appearance or nil
 	SCPF.Net.Send("scpf.char.active", ply, {
 		active = active ~= nil,
 		name = active and active.name or "",
@@ -97,6 +109,11 @@ local function sendActive(ply)
 		-- 0 means "no active character"; the client turns that into nil. The menu
 		-- uses the slot to highlight the character being played.
 		slot = active and active.slot or 0,
+		model = appearance and appearance.model or "",
+		skin = appearance and appearance.skin or 0,
+		description = appearance and appearance.description or "",
+		bodygroups = appearance and Character.FormatBodygroups(appearance.bodygroups) or "",
+		height = appearance and tonumber(appearance.height) or 1,
 	})
 end
 
@@ -145,6 +162,48 @@ local function roleName(id)
 	return role and role.name or tostring(id)
 end
 
+--- Puts a stored appearance on the player. The model list was validated when
+--- the appearance was saved; this only resolves the role fallback and sets the
+--- display fields.
+--- @param ply Player
+--- @param data table
+local function applyAppearance(ply, data)
+	if not IsValid(ply) or type(data) ~= "table" then return end
+	local appearance = data.appearance
+	if not appearance then return end
+
+	local roleId = SCPF.Roles.GetPlayerRole(ply)
+	local role = roleId and SCPF.Roles.Get(roleId) or nil
+	local model = Character.ResolveModel(appearance, role)
+	if model and model ~= "" and ply.SetModel then
+		ply:SetModel(model)
+	end
+	if ply.SetSkin then pcall(ply.SetSkin, ply, tonumber(appearance.skin) or 0) end
+	if ply.SetBodygroup then
+		-- Clear only the groups this module set on the previous character. Resetting
+		-- 0..15 unconditionally wiped a role model's own default bodygroups.
+		local previous = ply.SCPFAppliedBodygroups
+		if type(previous) == "table" then
+			for group in pairs(previous) do
+				pcall(ply.SetBodygroup, ply, tonumber(group) or 0, 0)
+			end
+		end
+		local applied = {}
+		if type(appearance.bodygroups) == "table" then
+			for group, value in pairs(appearance.bodygroups) do
+				local index = tonumber(group) or 0
+				pcall(ply.SetBodygroup, ply, index, tonumber(value) or 0)
+				applied[index] = true
+			end
+		end
+		ply.SCPFAppliedBodygroups = applied
+	end
+	if ply.SetModelScale then
+		pcall(ply.SetModelScale, ply, tonumber(appearance.height) or 1, 0)
+	end
+	ply:SetNWString("SCPF.Description", appearance.description or "")
+end
+
 --- Applies a character row to a player: role first, then identity.
 --- @param ply Player
 --- @param row table
@@ -160,6 +219,12 @@ local function applyCharacter(ply, row)
 	if not SCPF.Roles.Exists(roleId) then
 		roleId = cfg("scpf.roles.default_job", "dclass")
 	end
+
+	-- A custom job can be deleted while a character still names it. If that
+	-- happens, the role fallback above must also repair the blob: leaving
+	-- `data.job` pointing at a removed role makes every later Serialize fail
+	-- and the character unsavable.
+	data.job = roleId
 
 	local current = session(ply)
 	current.active = {
@@ -192,6 +257,13 @@ local function applyCharacter(ply, row)
 		roleId = fallback
 		data.job = fallback
 		current.active.job = fallback
+		for i = 1, #current.characters do
+			local cached = current.characters[i]
+			if tonumber(cached.id) == tonumber(current.active.id) then
+				cached.job = fallback
+				break
+			end
+		end
 
 		if not SCPF.Roles.Apply(ply, fallback, { noCooldown = true }) then
 			current.active = nil
@@ -202,6 +274,7 @@ local function applyCharacter(ply, row)
 			:format(roleName(wanted), tostring(applyErr), roleName(fallback)))
 	end
 
+	applyAppearance(ply, data)
 	ply:SetNWString("SCPF.Name", row.name)
 	sendActive(ply)
 
@@ -290,6 +363,13 @@ end)
 -- what a second "Play" reloads, so it has to carry the new role. Without this
 -- the player picked a role, pressed Play again and landed back on the blob's
 -- old job.
+hook.Add("SCPF.RoleChanged", "SCPF.Character.AppearanceRole", function(ply)
+	local current = Character.Sessions[ply]
+	if current and current.active and current.active.data then
+		applyAppearance(ply, current.active.data)
+	end
+end)
+
 hook.Add("SCPF.RoleChanged", "SCPF.Character.RoleSync", function(ply, roleId)
 	local current = Character.Sessions[ply]
 	if not current or not current.active then return end
@@ -308,6 +388,17 @@ hook.Add("SCPF.RoleChanged", "SCPF.Character.RoleSync", function(ply, roleId)
 			break
 		end
 	end
+end)
+
+hook.Add("PlayerSpawn", "SCPF.Character.AppearanceSpawn", function(ply)
+	-- The roles spawn hook sets the job model; re-apply a custom appearance just
+	-- after it so a respawn does not silently reset the player's choice.
+	timer.Simple(0.1, function()
+		local current = IsValid(ply) and Character.Sessions[ply] or nil
+		if current and current.active and current.active.data then
+			applyAppearance(ply, current.active.data)
+		end
+	end)
 end)
 
 hook.Add("PlayerSpawn", "SCPF.Character.RespawnGuard", function(ply)
@@ -365,6 +456,11 @@ if SCPF.Net then
 			name = { type = "string", maxLen = 64 },
 			job = { type = "string", maxLen = 48 },
 			slot = { type = "number", int = true, min = 0, max = MAX_SLOT },
+			model = { type = "string", maxLen = 96 },
+			skin = { type = "number", int = true, min = 0, max = Character.MaxSkin },
+			description = { type = "string", maxLen = Character.MaxDescription },
+			bodygroups = { type = "string", maxLen = 128 },
+			height = { type = "number", min = Character.MinHeight, max = Character.MaxHeight },
 		},
 	})
 
@@ -425,6 +521,11 @@ if SCPF.Net then
 		fields = {
 			slot = { type = "number", int = true, min = 1, max = MAX_SLOT, required = true },
 			name = { type = "string", maxLen = 64, required = true },
+			model = { type = "string", maxLen = 96 },
+			skin = { type = "number", int = true, min = 0, max = Character.MaxSkin },
+			description = { type = "string", maxLen = Character.MaxDescription },
+			bodygroups = { type = "string", maxLen = 128 },
+			height = { type = "number", min = Character.MinHeight, max = Character.MaxHeight },
 		},
 		rate = { limit = 3, window = 10 },
 		handler = function(ply, payload)
@@ -454,13 +555,25 @@ if SCPF.Net then
 				return
 			end
 
+			local appearance, appearanceErr = Character.ValidateAppearance({
+				model = payload.model,
+				skin = payload.skin,
+				description = payload.description,
+				bodygroups = Character.ParseBodygroups(payload.bodygroups),
+				height = payload.height,
+			})
+			if not appearance then
+				notice(ply, "Could not create character: " .. tostring(appearanceErr))
+				return
+			end
+
 			local defaultJob = cfg("scpf.roles.default_job", "dclass")
 			if not SCPF.Roles.Exists(defaultJob) then
 				notice(ply, "The server has no default role configured.")
 				return
 			end
 
-			local data = Character.NewData(defaultJob)
+			local data = Character.NewData(defaultJob, appearance)
 			local json, jsonErr = Character.Serialize(data)
 			if not json then
 				notice(ply, "Could not create character: " .. tostring(jsonErr))
@@ -480,6 +593,84 @@ if SCPF.Net then
 			sendList(ply)
 
 			hook.Run("SCPF.CharacterCreated", ply, id, clean, defaultJob)
+		end,
+	})
+
+	SCPF.Net.Register("scpf.char.appearance", {
+		direction = "c2s",
+		fields = {
+			slot = { type = "number", int = true, min = 1, max = MAX_SLOT },
+			model = { type = "string", maxLen = 96 },
+			skin = { type = "number", int = true, min = 0, max = Character.MaxSkin },
+			description = { type = "string", maxLen = Character.MaxDescription },
+			bodygroups = { type = "string", maxLen = 128 },
+			height = { type = "number", min = Character.MinHeight, max = Character.MaxHeight },
+		},
+		rate = { limit = 3, window = 5 },
+		handler = function(ply, payload)
+			local current = session(ply)
+			if not current.account then return end
+
+			local slot = tonumber(payload.slot)
+			if not slot then
+				slot = current.active and tonumber(current.active.slot) or nil
+			end
+			if not slot then
+				notice(ply, "Select a character first.")
+				return
+			end
+
+			local appearance, appearanceErr = Character.ValidateAppearance({
+				model = payload.model,
+				skin = payload.skin,
+				description = payload.description,
+				bodygroups = Character.ParseBodygroups(payload.bodygroups),
+				height = payload.height,
+			})
+			if not appearance then
+				notice(ply, "Appearance not saved: " .. tostring(appearanceErr))
+				return
+			end
+
+			local row
+			for i = 1, #current.characters do
+				if tonumber(current.characters[i].slot) == slot then row = current.characters[i] break end
+			end
+			if not row then
+				notice(ply, "No character in that slot.")
+				return
+			end
+
+			local data = Character.Deserialize(row.data)
+			if not data then data = Character.NewData(row.job) end
+			data.appearance = appearance
+
+			local json, jsonErr = Character.Serialize(data)
+			if not json then
+				notice(ply, "Appearance not saved: " .. tostring(jsonErr))
+				return
+			end
+
+			local ok, saveErr = P.UpdateCharacter(row.id, current.account, row.name, row.job, json)
+			if not ok then
+				log.Error("appearance save failed: %s", tostring(saveErr))
+				notice(ply, "Appearance could not be saved.")
+				return
+			end
+			row.data = json
+
+			if current.active and tonumber(current.active.id) == tonumber(row.id) then
+				current.active.data = data
+				applyAppearance(ply, data)
+				sendActive(ply)
+			end
+			sendList(ply, current.characters)
+
+			if SCPF.Audit and SCPF.Audit.Write then
+				pcall(SCPF.Audit.Write, ply, "character.appearance", slot,
+					appearance.model ~= "" and appearance.model or "role model")
+			end
+			notice(ply, "Appearance saved.")
 		end,
 	})
 

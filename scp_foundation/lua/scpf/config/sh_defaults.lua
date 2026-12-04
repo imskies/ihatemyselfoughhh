@@ -217,4 +217,88 @@ Config.DefineAll({
 
 	{ id = "scpf.scp096.interval", type = "number", default = 0.2, min = 0.05, max = 2,
 		category = "SCP-096", description = "Seconds between sighting checks." },
+
+	------------------------------------------------------------------
+	-- SCP combat and the 096 bag
+	------------------------------------------------------------------
+	{ id = "scpf.scp096.bag_chance", type = "number", default = 0.35, min = 0, max = 1,
+		category = "SCP-096", description = "Chance one bag attempt succeeds (0 never, 1 always)." },
+
+	{ id = "scpf.scp096.bag_seconds", type = "number", default = 300, min = 0, max = 3600, int = true,
+		category = "SCP-096", description = "Seconds the bag stays on (0 = until removed)." },
+
+	{ id = "scpf.scp096.bag_range", type = "number", default = 120, min = 32, max = 400,
+		category = "SCP-096", description = "Maximum distance for a bag attempt." },
+
+	{ id = "scpf.scp173.swep_range", type = "number", default = 90, min = 32, max = 300,
+		category = "SCP-173", description = "Range of the 173 melee SWEP." },
+
+	{ id = "scpf.scp173.swep_cooldown", type = "number", default = 1.5, min = 0.2, max = 10,
+		category = "SCP-173", description = "Seconds between 173 SWEP attacks." },
+
+	{ id = "scpf.scp173.swep_damage", type = "number", default = 100, min = 1, max = 1000, int = true,
+		category = "SCP-173", description = "Damage dealt by the 173 SWEP." },
+
+	{ id = "scpf.scp096.swep_range", type = "number", default = 85, min = 32, max = 300,
+		category = "SCP-096", description = "Range of the 096 melee SWEP." },
+
+	{ id = "scpf.scp096.swep_cooldown", type = "number", default = 1.5, min = 0.2, max = 10,
+		category = "SCP-096", description = "Seconds between 096 SWEP attacks." },
+
+	{ id = "scpf.scp096.swep_damage", type = "number", default = 80, min = 1, max = 1000, int = true,
+		category = "SCP-096", description = "Damage dealt by the 096 SWEP." },
+
+	------------------------------------------------------------------
+	-- Medical
+	------------------------------------------------------------------
+	{ id = "scpf.medical.enabled", type = "boolean", default = true,
+		category = "Medical", description = "Enable the medical state machine." },
+
+	{ id = "scpf.medical.bleedout_seconds", type = "number", default = 120, min = 10, max = 900, int = true,
+		category = "Medical", description = "Seconds a downed player has before dying." },
+
+	{ id = "scpf.medical.revive_seconds", type = "number", default = 15, min = 1, max = 120, int = true,
+		category = "Medical", description = "Seconds between revive attempts on the same patient." },
+
+	{ id = "scpf.medical.revive_health", type = "number", default = 35, min = 1, max = 500, int = true,
+		category = "Medical", description = "Health a revived player stands up with." },
+
+	{ id = "scpf.medical.heal_amount", type = "number", default = 40, min = 1, max = 500, int = true,
+		category = "Medical", description = "Health restored by one treatment." },
+
+	{ id = "scpf.medical.damage_per_tick", type = "number", default = 2, min = 0, max = 50,
+		category = "Medical", description = "Bleeding damage per interval while injured." },
+
+	{ id = "scpf.medical.interval", type = "number", default = 1, min = 0.2, max = 10,
+		category = "Medical", description = "Seconds between bleeding ticks." },
+
+	{ id = "scpf.medical.down_threshold", type = "number", default = 20, min = 1, max = 100, int = true,
+		category = "Medical", description = "Health at or below which a player goes down instead of dying." },
+
+	------------------------------------------------------------------
+	-- Keycards
+	------------------------------------------------------------------
+	{ id = "scpf.keycards.pin_cooldown", type = "number", default = 2, min = 0, max = 60,
+		category = "Keycards", description = "Seconds between PIN attempts on one keypad." },
+
+	{ id = "scpf.keycards.pin_attempts", type = "number", default = 3, min = 1, max = 20, int = true,
+		category = "Keycards", description = "Wrong PIN attempts before a short lockout." },
+
+	------------------------------------------------------------------
+	-- Moderation
+	------------------------------------------------------------------
+	{ id = "scpf.moderation.report_cooldown", type = "number", default = 60, min = 1, max = 600, int = true,
+		category = "Moderation", description = "Seconds between reports from one player." },
+
+	------------------------------------------------------------------
+	-- HUD extras
+	------------------------------------------------------------------
+	{ id = "scpf.hud.show_health", type = "boolean", default = true, clientVisible = true,
+		category = "HUD", description = "Draw health and armour bars on the identity card." },
+
+	{ id = "scpf.hud.show_department", type = "boolean", default = true, clientVisible = true,
+		category = "HUD", description = "Draw the department line on the identity card." },
+
+	{ id = "scpf.menu.f4_enabled", type = "boolean", default = true, clientVisible = true,
+		category = "Menu", description = "Open the personnel terminal with F4." },
 })

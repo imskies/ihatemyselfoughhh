@@ -47,7 +47,7 @@ If you want a recorded report, run the Python launcher's `checklist`; it writes 
 
 - [ ] **A5 — Both realms report zero failures**
   - Do: Start the server, then read the server console and the client console after joining.
-  - Expected: [SCPF][boot] server 1.0.1: 32 loaded, 0 failed, 0 skipped, 6 other-realm; a client line with 21 loaded, 0 failed, 17 other-realm. Neither line says 'running DEGRADED'.
+  - Expected: [SCPF][boot] server 1.1.0: 41 loaded, 0 failed, 0 skipped, 8 other-realm; a client line with 25 loaded, 0 failed, 24 other-realm. Neither line says 'running DEGRADED'.
 
 - [ ] **A6 — scpf_status is clean**
   - Do: Server console: scpf_status

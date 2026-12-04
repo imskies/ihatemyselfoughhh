@@ -114,7 +114,10 @@ local function step(ply, state, now, breached)
 		if IsValid(target) then SCP.TryKill(ply, state, target) end
 	else
 		calm(ply, state)
-		if breached then
+		-- A bag over the face blocks the sight trigger. An existing rage is
+		-- allowed to finish above; this only prevents a new one.
+		local bagged = SCPF.SCPBag and SCPF.SCPBag.IsBagged and SCPF.SCPBag.IsBagged(ply)
+		if breached and not bagged then
 			local spotter = SCP.FindObserver(ply, SCP.Cfg("sightFov"), SCP.Cfg("sightRange"))
 			if IsValid(spotter) then enrage(ply, state, spotter) end
 		end

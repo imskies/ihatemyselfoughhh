@@ -22,8 +22,12 @@ scp_foundation/            the addon you install
   lua/scpf/character/      identity, characters, save/load/respawn
   lua/scpf/chat/           channel routing (IC/local/OOC/department/radio/staff)
   lua/scpf/hud/            client HUD (presentation only)
-  lua/scpf/menu/           character + role menu (client), server-validated
-  lua/scpf/staff/          audit log + permission-gated commands
+  lua/scpf/menu/           F4 personnel terminal + scoreboard (client), server-validated
+  lua/scpf/medical/        injury, bleeding, downed, revive; medbed/treatment bed
+  lua/scpf/keycards/       card levels, keypads, PIN policy, position-keyed persistence
+  lua/scpf/staff/          audit log, moderation cases + permission-gated commands
+  lua/weapons/             SCPF SWEPs (SCP melee, 096 bag, medkit, defib, keycards)
+  lua/entities/            SCPF keypad, keycard scanner and treatment bed
   lua/scpf/facility/       alert levels
   lua/scpf/containment/    SCP registry + containment state machine
   lua/scpf/scp/            per-SCP behaviour modules
@@ -39,10 +43,10 @@ reference/                 the archived framework, read-only, git-ignored
 1. Copy or symlink `scp_foundation/` into `garrysmod/addons/` on the server **and** the client
    collection (or publish it as one Workshop addon).
 2. Start the server. The console prints a boot line per realm:
-   `[SCPF][boot] server 1.0.1: N loaded, 0 failed`.
-3. Join. The character menu opens by itself on the **Character** tab: create a character and click
-   **Play**. The terminal closes while the role is applied; reopen it with `scpf_menu` and pick a role
-   on the **Roles** tab. A role cannot be taken before a character exists, and the server says so if a
+   `[SCPF][boot] server 1.1.0: N loaded, 0 failed`.
+3. Join. The **F4 personnel terminal** opens by itself on **Characters**: create a character (name,
+   model, skin, description), then **Play**. Reopen with **F4** (or `scpf_menu`) and pick a job from the
+   **Jobs** card grid. A job cannot be taken before a character exists, and the server says so if a
    client asks anyway.
 
 Nothing else is required. DarkRP is **optional** — the native role backend works standalone.
@@ -116,8 +120,8 @@ place those globals appear is the presence probe in `core/sh_integrations.lua`.
 - [ ] Console shows `0 failed` on both realms. If not, `scpf_status` prints the failing module ids.
 - [ ] `data/scpf/config.json` appears after the first `scpf_config_set` or a clean shutdown; it is
       only written when there is something to persist (an empty or missing file is normal).
-- [ ] Join: the Character tab is in front. Create a character, click **Play**, reopen with
-      `scpf_menu`, then choose a role on the Roles tab.
+- [ ] Join: the Characters tab is in front. Create a character, click **Play**, reopen with **F4**,
+      then choose a job on the Jobs tab. The full feature pass is [`CHECKLIST-1.1.md`](CHECKLIST-1.1.md).
 - [ ] Change role, disconnect, reconnect: the character is still listed; selecting it again
       restores its role. Set `scpf.character.autoload_slot` to a slot (0 disables it), run
       `scpf_config_save`, and restart to test autoload.

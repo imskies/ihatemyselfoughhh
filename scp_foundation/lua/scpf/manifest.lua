@@ -80,6 +80,10 @@ SCPF.Manifest = {
 			files = { "roles/sv_roles.lua", "roles/sv_adapter_darkrp.lua" },
 			depends = { "roles.definitions", "permissions.server", "core.net", "core.commands" } },
 
+		{ id = "roles.jobs", realm = "server",
+			files = { "roles/sv_jobs.lua" },
+			depends = { "roles.server", "character.shared", "audit.server", "core.net", "core.commands" } },
+
 		{ id = "roles.client", realm = "client",
 			files = { "roles/cl_roles.lua" },
 			depends = { "roles.definitions", "permissions.client", "core.net" } },
@@ -121,6 +125,25 @@ SCPF.Manifest = {
 			depends = { "character.shared", "core.net" } },
 
 		------------------------------------------------------------------
+		-- Medical and access control
+		------------------------------------------------------------------
+		{ id = "medical.shared", realm = "shared",
+			files = { "medical/sh_medical.lua" }, depends = { "core.util" } },
+
+		{ id = "medical.server", realm = "server",
+			files = { "medical/sv_medical.lua" },
+			depends = { "medical.shared", "character.server", "audit.server", "core.net",
+				"core.commands", "permissions.server", "config.defaults" } },
+
+		{ id = "keycards.shared", realm = "shared",
+			files = { "keycards/sh_keycards.lua" }, depends = { "core.util" } },
+
+		{ id = "keycards.server", realm = "server",
+			files = { "keycards/sv_keycards.lua" },
+			depends = { "keycards.shared", "roles.server", "audit.server", "core.net",
+				"permissions.server", "config.defaults" } },
+
+		------------------------------------------------------------------
 		-- Chat
 		------------------------------------------------------------------
 		{ id = "chat.shared", realm = "shared",
@@ -129,6 +152,10 @@ SCPF.Manifest = {
 		{ id = "chat.server", realm = "server",
 			files = { "chat/sv_chat.lua" },
 			depends = { "chat.shared", "core.net", "permissions.server", "character.server" } },
+
+		{ id = "chat.commands", realm = "server",
+			files = { "chat/sv_chat_commands.lua" },
+			depends = { "chat.server", "facility.server", "core.commands" } },
 
 		{ id = "chat.client", realm = "client",
 			files = { "chat/cl_chat.lua" }, depends = { "chat.shared", "core.net" } },
@@ -143,6 +170,10 @@ SCPF.Manifest = {
 			files = { "menu/cl_menu.lua" },
 			depends = { "core.net", "roles.definitions", "character.client" } },
 
+		{ id = "menu.scoreboard", realm = "client",
+			files = { "menu/cl_scoreboard.lua" },
+			depends = { "core.net", "roles.definitions" } },
+
 		------------------------------------------------------------------
 		-- Staff: audit trail first, then the commands that write to it
 		------------------------------------------------------------------
@@ -153,6 +184,18 @@ SCPF.Manifest = {
 		{ id = "staff.server", realm = "server",
 			files = { "staff/sv_staff.lua" },
 			depends = { "core.commands", "audit.server", "character.server", "permissions.server" } },
+
+		{ id = "staff.moderation", realm = "server",
+			files = { "staff/sv_moderation.lua" },
+			depends = { "staff.server", "audit.server", "core.net", "core.commands" } },
+
+		{ id = "staff.replay", realm = "server",
+			files = { "staff/sv_replay.lua" },
+			depends = { "core.net", "permissions.server", "core.util" } },
+
+		{ id = "staff.admin", realm = "client",
+			files = { "staff/cl_admin.lua" },
+			depends = { "core.net", "permissions.client" } },
 
 		------------------------------------------------------------------
 		-- Economy: one owner for balances, one path for every change
@@ -196,5 +239,8 @@ SCPF.Manifest = {
 
 		{ id = "scp.096", realm = "server",
 			files = { "scp/sv_scp_096.lua" }, depends = { "scp.base" } },
+
+		{ id = "scp.bag", realm = "server",
+			files = { "scp/sv_scp_bag.lua" }, depends = { "scp.096", "audit.server" } },
 	},
 }

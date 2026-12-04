@@ -246,6 +246,7 @@ function Roles.Register(def)
 		playtimeRequired = def.playtimeRequired or 0,
 		description = tostring(def.description or ""),
 		noCharacter = def.noCharacter == true,
+		disabled = def.disabled == true,
 	}
 
 	for i = 1, #(def.loadout or {}) do record.loadout[i] = def.loadout[i] end
@@ -266,6 +267,23 @@ function Roles.Register(def)
 	end
 
 	return true, nil
+end
+
+--- Removes a role from the registry. Custom jobs are the only intended caller;
+--- removing a built-in at runtime would leave its team and any character that
+--- stored it pointing at a role that no longer exists.
+--- @param id string
+--- @return boolean removed
+function Roles.Unregister(id)
+	if type(id) ~= "string" or not Roles.ById[id] then return false end
+	for i = 1, #Roles.Order do
+		if Roles.Order[i].id == id then
+			table.remove(Roles.Order, i)
+			break
+		end
+	end
+	Roles.ById[id] = nil
+	return true
 end
 
 --- @param id string
@@ -375,6 +393,10 @@ function Roles.CheckJoin(role, context)
 	if type(role) ~= "table" then return false, "unknown role" end
 	context = context or {}
 
+	if role.disabled then
+		return false, ("%s is disabled"):format(role.name or role.id or "that job")
+	end
+
 	if role.limit and role.limit > 0 then
 		local count = tonumber(context.count) or 0
 		if count >= role.limit then
@@ -443,92 +465,97 @@ local DEFAULTS = {
 	{
 		id = "security_cadet", name = "Security Cadet", department = "security", rank = 1,
 		colour = { 96, 148, 220 }, model = "models/player/barney.mdl",
-		health = 100, armor = 25, loadout = { "weapon_pistol", "weapon_stunstick" },
+		health = 100, armor = 25, loadout = { "weapon_pistol", "weapon_stunstick", "weapon_scpf_keycard_l1" },
 		limit = 0, access = { "dclass_block", "checkpoint_lcz" },
 	},
 	{
 		id = "security_guard", name = "Security Guard", department = "security", rank = 2,
 		colour = { 96, 148, 220 }, model = "models/player/barney.mdl",
-		health = 110, armor = 40, loadout = { "weapon_pistol", "weapon_stunstick" },
+		health = 110, armor = 40, loadout = { "weapon_pistol", "weapon_stunstick", "weapon_scpf_keycard_l2" },
 		limit = 0, access = { "dclass_block", "checkpoint_lcz", "checkpoint_hcz" },
 	},
 	{
 		id = "security_officer", name = "Security Officer", department = "security", rank = 4,
 		colour = { 72, 120, 200 }, model = "models/player/police.mdl",
-		health = 120, armor = 60, loadout = { "weapon_pistol", "weapon_stunstick" },
+		health = 120, armor = 60, loadout = { "weapon_pistol", "weapon_stunstick", "weapon_scpf_keycard_l3" },
 		permissions = { "scpf.security.armory", "scpf.security.permits" },
 		access = { "dclass_block", "checkpoint_lcz", "checkpoint_hcz", "armory" },
 	},
 	{
 		id = "security_captain", name = "Security Captain", department = "security", rank = 5,
 		colour = { 60, 104, 176 }, model = "models/player/police.mdl",
-		health = 130, armor = 75, loadout = { "weapon_pistol", "weapon_stunstick" },
+		health = 130, armor = 75, loadout = { "weapon_pistol", "weapon_stunstick", "weapon_scpf_keycard_l4" },
 		permissions = { "scpf.security.armory", "scpf.security.permits" },
 		access = { "dclass_block", "checkpoint_lcz", "checkpoint_hcz", "armory", "admin_office" },
 	},
 	{
 		id = "researcher", name = "Researcher", department = "research", rank = 2,
 		colour = { 232, 214, 66 }, model = "models/player/mossman.mdl",
-		health = 100, loadout = {}, permissions = { "scpf.research.test" },
+		health = 100, loadout = { "weapon_scpf_keycard_l2" }, permissions = { "scpf.research.test" },
 		limit = 0, access = { "research_wing", "checkpoint_lcz", "cafeteria" },
 	},
 	{
 		id = "senior_researcher", name = "Senior Researcher", department = "research", rank = 3,
 		colour = { 214, 196, 40 }, model = "models/player/mossman.mdl",
-		health = 100, loadout = {},
+		health = 100, loadout = { "weapon_scpf_keycard_l3" },
 		permissions = { "scpf.research.test", "scpf.research.authorise" },
 		limit = 3, access = { "research_wing", "checkpoint_lcz", "checkpoint_hcz", "cafeteria" },
 	},
 	{
 		id = "medical_nurse", name = "Nurse", department = "medical", rank = 1,
 		colour = { 232, 128, 128 }, model = "models/player/alyx.mdl",
-		health = 100, loadout = {}, permissions = { "scpf.medical.treat" },
+		health = 100, loadout = { "weapon_scpf_medkit", "weapon_scpf_keycard_l2" },
+		permissions = { "scpf.medical.treat" },
 		limit = 0, access = { "medical_bay", "checkpoint_lcz", "cafeteria" },
 	},
 	{
 		id = "medical_doctor", name = "Doctor", department = "medical", rank = 2,
 		colour = { 214, 108, 108 }, model = "models/player/alyx.mdl",
-		health = 100, loadout = {},
+		health = 100, loadout = { "weapon_scpf_medkit", "weapon_scpf_defib", "weapon_scpf_keycard_l3" },
 		permissions = { "scpf.medical.treat", "scpf.medical.revive" },
 		limit = 3, access = { "medical_bay", "checkpoint_lcz", "checkpoint_hcz" },
 	},
 	{
 		id = "engineer", name = "Engineer", department = "engineering", rank = 2,
 		colour = { 120, 196, 148 }, model = "models/player/eli.mdl",
-		health = 100, loadout = { "weapon_pistol" }, permissions = { "scpf.eng.power" },
+		health = 100, loadout = { "weapon_pistol", "weapon_scpf_keycard_l2" },
+		permissions = { "scpf.eng.power" },
 		limit = 3, access = { "engineering", "checkpoint_lcz", "checkpoint_hcz" },
 	},
 	{
 		id = "administrator", name = "Administrator", department = "administration", rank = 1,
 		colour = { 196, 196, 206 }, model = "models/player/breen.mdl",
-		health = 100, loadout = {}, permissions = { "scpf.admin.announce" },
+		health = 100, loadout = { "weapon_scpf_keycard_l4" }, permissions = { "scpf.admin.announce" },
 		limit = 2, access = { "admin_office", "checkpoint_lcz", "checkpoint_hcz", "cafeteria" },
 	},
 	{
 		id = "site_director", name = "Site Director", department = "administration", rank = 2,
 		colour = { 220, 220, 230 }, model = "models/player/breen.mdl",
-		health = 100, loadout = {},
+		health = 100, loadout = { "weapon_scpf_keycard_l5" },
 		permissions = { "scpf.admin.announce", "scpf.admin.authorise" },
 		limit = 1, access = { "admin_office", "checkpoint_lcz", "checkpoint_hcz", "armory" },
 	},
 	{
 		id = "mtf_unit", name = "MTF Unit", department = "mtf", rank = 1,
 		colour = { 150, 108, 210 }, model = "models/player/combine_soldier.mdl",
-		health = 150, armor = 100, loadout = { "weapon_smg1", "weapon_pistol" },
+		health = 150, armor = 100,
+		loadout = { "weapon_smg1", "weapon_pistol", "weapon_scpf_keycard_l3", "weapon_scpf_096_bag" },
 		permissions = { "scpf.mtf.recontain" },
 		limit = 0, access = { "checkpoint_hcz", "armory", "scp_chambers" },
 	},
 	{
 		id = "mtf_specialist", name = "MTF Specialist", department = "mtf", rank = 2,
 		colour = { 136, 96, 196 }, model = "models/player/combine_soldier.mdl",
-		health = 175, armor = 120, loadout = { "weapon_ar2", "weapon_pistol" },
+		health = 175, armor = 120,
+		loadout = { "weapon_ar2", "weapon_pistol", "weapon_scpf_keycard_l4", "weapon_scpf_096_bag" },
 		permissions = { "scpf.mtf.recontain" },
 		limit = 6, access = { "checkpoint_hcz", "armory", "scp_chambers" },
 	},
 	{
 		id = "mtf_commander", name = "MTF Commander", department = "mtf", rank = 3,
 		colour = { 122, 84, 182 }, model = "models/player/combine_soldier.mdl",
-		health = 200, armor = 140, loadout = { "weapon_ar2", "weapon_pistol" },
+		health = 200, armor = 140,
+		loadout = { "weapon_ar2", "weapon_pistol", "weapon_scpf_keycard_l5", "weapon_scpf_096_bag" },
 		permissions = { "scpf.mtf.recontain" },
 		limit = 2, access = { "checkpoint_hcz", "armory", "scp_chambers", "admin_office" },
 	},
@@ -536,6 +563,7 @@ local DEFAULTS = {
 		id = "scp173", name = "SCP-173", department = "scp", rank = 1,
 		colour = { 170, 60, 60 }, model = "models/player/combine_soldier.mdl",
 		health = 1000, limit = 1, scpId = "173", spawnGroup = "scp_chamber",
+		loadout = { "weapon_scpf_173" },
 		permissions = { "scpf.scp.escape" },
 		description = "Moves only when unobserved. Do not blink.",
 	},
@@ -543,6 +571,7 @@ local DEFAULTS = {
 		id = "scp096", name = "SCP-096", department = "scp", rank = 1,
 		colour = { 170, 60, 60 }, model = "models/player/combine_soldier.mdl",
 		health = 1500, limit = 1, scpId = "096", spawnGroup = "scp_chamber",
+		loadout = { "weapon_scpf_096" },
 		permissions = { "scpf.scp.escape" },
 		description = "Do not look at its face.",
 	},
