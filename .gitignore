@@ -26,3 +26,17 @@ launcher/test-runs/
 
 # Distribution archive built on demand (never commit it)
 *.zip
+
+# Archived GMod collection (from GitHub main): server data and credentials
+Database/
+GMod/data/
+*.db
+*.sqlite
+*.sqlite3
+
+# Local credentials and private keys
+.env
+.env.*
+*.pem
+*.pfx
+*.key
