@@ -6,7 +6,7 @@ structure, containment breaches as an authorised state change, staff auditabilit
 on a small core with declared dependencies, validated networking, a single persistence layer and
 honest failure behaviour.
 
-The old framework is preserved **read-only** in `reference/` for study. Nothing from it ships.
+The old framework is preserved **read-only** in `GMod/` for study. Nothing from it ships in the addon.
 
 ## Layout
 
@@ -35,7 +35,7 @@ scp_foundation/            the addon you install
 docs/                      design, migration, protocol, database, licensing, recon
 tests/                     offline GMod API shim + Lua specs
 tools/                     reference recon analyser (read-only scanner)
-reference/                 the archived framework, read-only, git-ignored
+GMod/                      the archived framework, read-only, not loaded by the addon
 ```
 
 ## Install
