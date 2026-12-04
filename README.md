@@ -203,7 +203,7 @@ Run it yourself:
 LUA=lua LUAC=luac bash tests/run.sh
 ```
 
-Last run in this repository: **14 specs, 0 failed**, exit 0, after `luac -p` accepted all 43 Lua files
+Last run in this repository: **22 specs, 0 failed**, exit 0, after `luac -p` accepted all 69 Lua files
 (Lua 5.1 semantics). `tests/run.sh` runs the syntax pass first and then one process per spec, so a spec
 cannot hide behind another's globals.
 
